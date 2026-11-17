@@ -98,16 +98,21 @@ palette is removed — only brand tokens are available.
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `ivory` / `canvas` | #F6F3EE | Page background |
-| `ivory-deep` | #EDE8DF | Panels, image placeholders |
+| `ivory` / `canvas` | #F2EDE5 | Page background (Warm Ivory) |
+| `ivory-deep` | #E8E0D5 | Panels, image placeholders |
 | `white` / `surface` | #FFFFFF | Cards, inputs, overlays |
-| `charcoal` / `ink` | #242321 | Text, primary buttons, dark sections |
-| `charcoal-soft` | #3A3835 | Hover on charcoal |
-| `stone-ink` / `muted` | #66625B | Small secondary text (5.5:1) |
-| `stone` | #88847D | Large text, icons, indices (3.4:1) |
-| `line` | #DCD6CC | Hairline borders and rules |
-| `champagne` / `accent` | #B69A76 | Decorative accents; text only on charcoal |
-| `champagne-soft` | #E4D8C7 | Selection, subtle highlights |
+| `charcoal` / `ink` | #24151B | Main text, primary buttons, dark grounds (15.0:1 on ivory) |
+| `charcoal-soft` | #3B2A31 | Hover on charcoal |
+| `burgundy` | #4A1F2D | Deep Burgundy: headings, links, hero and dark sections (11.8:1 on ivory) |
+| `burgundy-soft` | #5C2A3B | Hover on burgundy; ivory text only |
+| `stone-ink` / `muted` | #625459 | Small secondary text (6.2:1 on ivory, 5.5:1 on ivory-deep) |
+| `stone` | #8A7F82 | Large text, icons, indices (3.3:1) |
+| `line` | #D9D0C3 | Hairline borders and rules |
+| `champagne` / `accent` | #B69A70 | Decorative accents on light grounds (2.3:1); text on burgundy (5.1:1) and charcoal (6.5:1) |
+| `champagne-soft` | #E3D6C0 | Selection, subtle highlights |
+
+`src/shared/ui/palette-contrast.test.ts` reads these tokens and fails when a pairing the design
+uses drops below its WCAG 2.2 AA threshold (ADR-032).
 
 ### Typography
 
@@ -169,6 +174,25 @@ by our own runner, not by `drizzle-kit` (which only drafts SQL).
 - Use `pgErrorCode` / `pgErrorConstraint` from `@/shared/db/errors` to inspect database errors: Drizzle wraps them in `DrizzleQueryError`, and these helpers follow the `cause`.
 - Catalog outbox events say *that* something changed (IDs only); they are not an audit trail. Taxonomy edits are last-write-wins for now (ADR-027): do not build UI that assumes conflict detection.
 - Catalog domain rules (`src/modules/catalog/domain`) return `Validation` results instead of throwing. When a CHECK constraint in a catalog migration changes, update the matching domain pattern; `catalog-domain.int.test.ts` fails if they disagree.
+
+## Environments: development, preview, production
+
+`APP_ENV` is `development`, `preview` or `production` (ADR-032). Unset means `production` in a
+production build and `development` otherwise, so a forgotten variable can never open a gate or
+relax a rule. The rules live in `src/config/app-env.ts` and are applied by `getServerEnv()` at
+boot (`src/instrumentation.ts`): an inconsistent combination refuses to start.
+
+- **Preview** (`APP_ENV=preview`) is a private copy for showing work to the client. It needs
+  `PREVIEW_BASIC_AUTH_USER` and `PREVIEW_BASIC_AUTH_PASSWORD` (16 to 128 characters) and its own
+  database whose name contains `preview` (for example `fashion_commerce_preview`). The reverse
+  proxy (`deploy/preview/Caddyfile`, a template) and `src/proxy.ts` both require the credentials
+  for every request, pages, API routes and static assets alike, and every response carries
+  `X-Robots-Tag: noindex`. The app must only be reachable through the reverse proxy, over HTTPS.
+- **Production** refuses to boot when any `PREVIEW_*` variable is set, when `APP_ENV=development`,
+  or when a database name contains `preview`.
+- The preview starts with empty states only: no products, attributes or other demo data are ever
+  created for it. Real catalog data goes through the catalog services.
+- To try the gate locally: `APP_ENV=preview PREVIEW_BASIC_AUTH_USER=client PREVIEW_BASIC_AUTH_PASSWORD=<16+ chars> npm run dev`.
 
 ## Environment variables
 

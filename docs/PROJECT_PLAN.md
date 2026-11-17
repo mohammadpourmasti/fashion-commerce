@@ -160,6 +160,13 @@ Step 6 (ADR-031; no migration, no database change):
 - Tests: `catalog-publication.int.test.ts` (authorization, blocking reasons, repeat and stale versions, the variant guard, and deterministic races against variant discontinue, image clearing, a second publish, and category and brand archives) and `catalog-storefront.int.test.ts` (visibility rules, localization and fallback, slug resolution, cards, product pages, pagination and exposure of internal data). All data is built through the real services.
 - Next (Phase 6A, needs review before starting): storefront shell, navigation and empty states with repository-owned generated SVG editorial artwork under `public/images/editorial` (never catalog media), a development-only preview of unpublished products guarded against production, and the server-side wiring of the catalog.
 
+Phase 6A, step S1 (ADR-032; no migration, no database change, no catalog change):
+
+- Palette: Deep Burgundy `#4A1F2D`, Champagne `#B69A70`, Warm Ivory `#F2EDE5`, main text `#24151B`, with derived neutrals; `palette-contrast.test.ts` enforces the WCAG pairings.
+- `APP_ENV` (`development` / `preview` / `production`) and the separation rules in `src/config/app-env.ts`, applied at boot: production refuses any `PREVIEW_*` setting, a preview needs credentials and its own `preview` database.
+- Preview gate: `src/proxy.ts` now runs on every request (no matcher) and, in a preview, requires Basic Auth for pages, API routes, static assets and `robots.txt`, with `X-Robots-Tag: noindex` on every response; `deploy/preview/Caddyfile` is the template for the primary, independent layer.
+- Not deployed yet: the preview server, its compose file and database come in step S6. Next: S2 runtime wiring, S3 shell and navigation, S4 cinematic home, S5 e2e and accessibility pass.
+
 ## Explicit non-goals (for now)
 
 - No real payment provider, credentials, deployment, or production data.

@@ -1,0 +1,32 @@
+# Reverse proxy for the PRIVATE PREVIEW (ADR-032). TEMPLATE: not deployed yet, and not tested
+# against a live Caddy; verify it in Phase 6A step S6 before relying on it.
+#
+# This is the primary protection layer. It is independent of the application: every request,
+# including static assets and API routes, needs the credentials before it reaches the app.
+# The application checks the same credentials again (src/proxy.ts) as a second layer.
+#
+# Requirements:
+#   * The app container must NOT publish a port to the host or the internet; only this proxy
+#     reaches it, over a private network.
+#   * Serve over HTTPS only (Caddy does this automatically for a real domain): Basic Auth sends
+#     the password with every request.
+#   * PREVIEW_BASIC_AUTH_PASSWORD_HASH is the output of `caddy hash-password`; the plain password
+#     goes only to the app (PREVIEW_BASIC_AUTH_PASSWORD).
+#   * The application validates a single credential pair (PREVIEW_BASIC_AUTH_USER / PREVIEW_BASIC_AUTH_PASSWORD),
+#     so this block must declare exactly that one user, with the matching hash. Share that one pair
+#     with the client and rotate it when needed; per-person users are not supported.
+{$PREVIEW_HOST} {
+	encode zstd gzip
+
+	basic_auth {
+		{$PREVIEW_BASIC_AUTH_USER} {$PREVIEW_BASIC_AUTH_PASSWORD_HASH}
+	}
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive, nosnippet, noimageindex"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy app:3000
+}

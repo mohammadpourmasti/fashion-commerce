@@ -1,10 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
+
+import { getServerEnv } from "@/config/env";
+import { enforcePreviewGate, previewRobots, withNoIndex } from "@/shared/http/preview-gate";
 import { defaultLocale, isLocale, LOCALE_COOKIE, type Locale } from "@/shared/i18n/config";
 
 /**
- * Locale routing: every page lives under /{locale}. Requests without a
- * locale prefix are redirected using, in order: the saved cookie, the
- * Accept-Language header, then the default locale (fa).
+ * Two jobs, in this order (ADR-032):
+ *
+ * 1. Preview gate. When APP_ENV=preview every request, with no exception, needs the Basic Auth
+ *    credentials, and every response carries `X-Robots-Tag: noindex`. This is the application's
+ *    own layer; the reverse proxy in front of a preview deployment is the primary one and the
+ *    application must not be reachable except through it. In any other environment the gate is
+ *    inert (and preview settings refuse to boot, see src/config/app-env.ts).
+ * 2. Locale routing: every page lives under /{locale}. Requests without a locale prefix are
+ *    redirected using, in order: the saved cookie, the Accept-Language header, then the default
+ *    locale (fa).
+ *
+ * There is deliberately no `matcher`: the proxy runs on every request, including `_next/static`,
+ * `_next/image`, `public/` files and API routes, because the preview gate must cover all of
+ * them. Locale routing skips those paths itself.
  */
 
 function preferredLocale(request: NextRequest): Locale {
@@ -24,10 +38,16 @@ function preferredLocale(request: NextRequest): Locale {
   return ranked.map((entry) => entry.lang).find(isLocale) ?? defaultLocale;
 }
 
-export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  const first = pathname.split("/")[1] ?? "";
+/** Next internals, API routes and any path with a file extension are not localized. */
+function isLocalized(pathname: string): boolean {
+  return !(pathname.startsWith("/_next/") || pathname.startsWith("/api/") || pathname.includes("."));
+}
 
+function routeLocale(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+  if (!isLocalized(pathname)) return NextResponse.next();
+
+  const first = pathname.split("/")[1] ?? "";
   if (isLocale(first)) {
     const response = NextResponse.next();
     if (request.cookies.get(LOCALE_COOKIE)?.value !== first) {
@@ -45,7 +65,12 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-export const config = {
-  // Skip Next internals, API routes and any path with a file extension.
-  matcher: ["/((?!_next/|api/|.*\\..*).*)"],
-};
+export function proxy(request: NextRequest): NextResponse {
+  const env = getServerEnv();
+  if (env.APP_ENV !== "preview") return routeLocale(request);
+
+  const refused = enforcePreviewGate(request, { user: env.PREVIEW_BASIC_AUTH_USER, password: env.PREVIEW_BASIC_AUTH_PASSWORD });
+  if (refused) return refused;
+  if (request.nextUrl.pathname === "/robots.txt") return previewRobots();
+  return withNoIndex(routeLocale(request));
+}

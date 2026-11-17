@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { APP_ENVS, assertEnvironment, PREVIEW_ENV_PREFIX, type AppEnv } from "./app-env";
+
 /**
  * Environment validation.
  *
@@ -21,6 +23,14 @@ const publicSchema = z.object({
 
 const serverSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  /**
+   * Which deployment this is (ADR-032). Unset means `production` in a production build and
+   * `development` otherwise. The separation rules in `app-env.ts` are applied by getServerEnv().
+   */
+  APP_ENV: z.enum(APP_ENVS).optional(),
+  /** Preview only: the Basic Auth credentials that protect every request. Refused in any other APP_ENV. */
+  PREVIEW_BASIC_AUTH_USER: z.string().optional(),
+  PREVIEW_BASIC_AUTH_PASSWORD: z.string().optional(),
   DATABASE_URL: z
     .url()
     .refine((value) => /^postgres(ql)?:\/\//.test(value), "Must be a PostgreSQL connection URL")
@@ -45,7 +55,8 @@ const serverSchema = z.object({
 });
 
 export type PublicEnv = z.infer<typeof publicSchema>;
-export type ServerEnv = z.infer<typeof serverSchema>;
+/** The validated server environment; `APP_ENV` is always resolved. */
+export type ServerEnv = Omit<z.infer<typeof serverSchema>, "APP_ENV"> & { APP_ENV: AppEnv };
 
 function formatIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `  - ${issue.path.join(".")}: ${issue.message}`).join("\n");
@@ -74,12 +85,29 @@ export function getServerEnv(): ServerEnv {
   if (typeof window !== "undefined") {
     throw new Error("getServerEnv() must not be called in the browser");
   }
-  cachedServerEnv ??= parse(
-    serverSchema,
-    Object.fromEntries(
-      Object.entries(process.env).map(([key, value]) => [key, value === "" ? undefined : value]),
-    ),
-    "server",
-  );
+  if (!cachedServerEnv) {
+    const parsed = parse(
+      serverSchema,
+      Object.fromEntries(
+        Object.entries(process.env).map(([key, value]) => [key, value === "" ? undefined : value]),
+      ),
+      "server",
+    );
+    // Preview and production must never mix: refuse to run when the combination is inconsistent.
+    const appEnv = assertEnvironment({
+      nodeEnv: parsed.NODE_ENV,
+      appEnv: parsed.APP_ENV,
+      previewKeys: Object.entries(process.env)
+        .filter(([key, value]) => key.startsWith(PREVIEW_ENV_PREFIX) && value !== undefined && value !== "")
+        .map(([key]) => key),
+      previewUser: parsed.PREVIEW_BASIC_AUTH_USER,
+      previewPassword: parsed.PREVIEW_BASIC_AUTH_PASSWORD,
+      databaseUrls: [
+        ...(parsed.DATABASE_URL ? [{ name: "DATABASE_URL", url: parsed.DATABASE_URL }] : []),
+        ...(parsed.MIGRATION_DATABASE_URL ? [{ name: "MIGRATION_DATABASE_URL", url: parsed.MIGRATION_DATABASE_URL }] : []),
+      ],
+    });
+    cachedServerEnv = { ...parsed, APP_ENV: appEnv };
+  }
   return cachedServerEnv;
 }

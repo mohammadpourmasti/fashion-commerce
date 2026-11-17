@@ -570,3 +570,31 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - *Not in this step.* Prices, stock, search, the cart, routes and UI. The development-only preview of unpublished products is a storefront wiring option, not a catalog read: this service never returns anything unpublished.
 - *No database change; indexes.* The category filter uses the existing `product_categories_category_idx (category_id, product_id)`. Product listing filters on `status` and sorts by `published_at, id`, and no composite index supports that today, so PostgreSQL scans and sorts the active products. That is acceptable for the initial scale of 500 to 3,000 products. The category tree is read in full on each call, which is also fine for a handful of categories. Phase 6A should add caching for the category tree and listing pages. A `(status, published_at, id)` index is deferred until measurement shows it is needed.
 - *Paging input.* `page` and `pageSize` that are not finite numbers fall back to 1 and 24; finite values are truncated and clamped (page at least 1, page size 1 to 60).
+
+
+## ADR-032 — Brand palette, deployment environments and the private preview (Phase 6A, S1)
+
+**Status:** Accepted · 2026-11-17
+
+**Context:** Phase 6A needs a visible storefront in local development and on a private server URL shown to the client. The approved direction is luxury editorial (Deep Burgundy, Champagne, Warm Ivory). A preview must never be reachable by the public or by search engines, and must never mix with production.
+
+**Decision:**
+
+- *Palette.* Deep Burgundy `#4A1F2D`, Champagne `#B69A70`, Warm Ivory `#F2EDE5` and main text `#24151B`, with derived neutrals that share the warm, plum-tinted undertone (`ivory-deep #E8E0D5`, `stone-ink #625459`, `stone #8A7F82`, `line #D9D0C3`, `champagne-soft #E3D6C0`, `charcoal-soft #3B2A31`, `burgundy-soft #5C2A3B`). Token names are kept so existing components work; `charcoal` is now the main text colour. Measured contrast: text on ivory 15.0:1, burgundy on ivory 11.8:1, ivory on burgundy 11.8:1, champagne on burgundy 5.1:1 and on charcoal 6.5:1, stone-ink 6.2:1 on ivory and 5.5:1 on ivory-deep; champagne on ivory stays decorative (2.3:1) and `burgundy-soft` carries ivory text only. `src/shared/ui/palette-contrast.test.ts` reads the real tokens and enforces every pairing the design uses. This supersedes the colour values of ADR-006; its rules (champagne as text only on dark grounds, stone for large text) are unchanged. The environment rules below extend ADR-008.
+- *`APP_ENV`.* `development`, `preview` or `production`. Unset resolves to `production` in a production build (the strictest choice, so a forgotten variable cannot open a gate or relax a rule) and to `development` otherwise. The pure rules are in `src/config/app-env.ts`; `getServerEnv()` applies them, and `instrumentation.ts` calls it at boot, so an inconsistent combination refuses to start. Messages never contain secret values.
+- *Separation rules.*
+  - Production, and development, refuse to start when any `PREVIEW_*` variable is set (the whole prefix, so a future preview-only capability is covered without code changes), and a production build refuses `APP_ENV=development`.
+  - A preview requires `PREVIEW_BASIC_AUTH_USER` (3 to 64 characters, no colon) and `PREVIEW_BASIC_AUTH_PASSWORD` (16 to 128 characters).
+  - A preview's `DATABASE_URL` and `MIGRATION_DATABASE_URL` must name a database containing `preview`; production must not use such a database. This is a naming convention enforced as a guard against wiring the wrong database, not proof of separation: real separation is a separate database, role, secrets and deployment.
+  - `NODE_ENV=production` already requires an HTTPS site URL (ADR-017), so a preview behind TLS is the only way to run one in production mode.
+- *Preview protection, in layers.* (1) The reverse proxy in front of the app is the primary layer (`deploy/preview/Caddyfile`, a template to be verified in step S6): Basic Auth for every request, over HTTPS, `X-Robots-Tag`, and the app container publishes no port of its own. (2) The application repeats the check in `src/proxy.ts`: when `APP_ENV=preview` every request needs the credentials, with no exception for pages, API routes, `_next/static`, `_next/image`, `public/` files or `robots.txt`. To make that possible the proxy no longer has a `matcher` and runs on every request in every environment; outside a preview it returns immediately, and locale routing skips Next internals, API routes and any path with a dot, as before. (3) Every preview response, including the 401, carries `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet, noimageindex`; `robots.txt` is Disallow-all and, like everything else, served only after authentication. A misconfigured preview (credentials missing) fails closed with 503. Credentials are compared as SHA-256 digests with a constant-time comparison.
+- *No demo content.* The preview starts with empty states only. No products, attributes or other records are seeded into any catalog for it; real data enters through the catalog services. The catalog's publication rules and the storefront's published-only reads are unchanged.
+- *Not in this step.* Deploying the preview server, its compose file, database and migrations (S6), the runtime wiring of the catalog (S2), and any UI (S3 onwards).
+
+**Consequences and risks:**
+
+- Basic Auth sends the password with every request: only safe over HTTPS, so use a per-person credential and rotate it. There is no rate limiting of failed attempts in the app; add it at the reverse proxy.
+- The Docker image healthcheck requests `/fa` without credentials and would see 401 in a preview; the preview compose file (S6) must override it with a check that carries the credentials or targets the proxy.
+- The proxy now executes for every request, static files included; the cost is one cached environment read and an early return in production.
+- The Caddyfile has not been run against a live Caddy: its 401 response may not carry `X-Robots-Tag` (the app-level layer sets it on anything that reaches the app); verify in S6.
+- The `preview` database-name guard can be satisfied by naming alone; it does not replace separate credentials and hosts.

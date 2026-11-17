@@ -18,11 +18,16 @@ const managedKeys = [
   "S3_BUCKET",
   "S3_ACCESS_KEY_ID",
   "S3_SECRET_ACCESS_KEY",
+  "APP_ENV",
+  "PREVIEW_BASIC_AUTH_USER",
+  "PREVIEW_BASIC_AUTH_PASSWORD",
+  "PREVIEW_EXTRA_FLAG",
+  "NODE_ENV",
 ] as const;
 
 async function loadEnv(values: Partial<Record<(typeof managedKeys)[number], string>> = {}) {
   vi.resetModules();
-  for (const key of managedKeys) vi.stubEnv(key, values[key] ?? "");
+  for (const key of managedKeys) vi.stubEnv(key, values[key] ?? (key === "NODE_ENV" ? "test" : ""));
   return import("./env");
 }
 
@@ -156,5 +161,59 @@ describe("getServerEnv", () => {
     const { getServerEnv } = await loadEnv();
     vi.stubGlobal("window", {});
     expect(() => getServerEnv()).toThrow(/must not be called in the browser/);
+  });
+});
+
+describe("getServerEnv: APP_ENV and environment separation (ADR-032)", () => {
+  const previewCredentials = { PREVIEW_BASIC_AUTH_USER: "client", PREVIEW_BASIC_AUTH_PASSWORD: "a-long-preview-password-1" } as const;
+
+  it("resolves APP_ENV: development outside production builds, production inside them", async () => {
+    expect((await loadEnv()).getServerEnv().APP_ENV).toBe("development");
+    expect((await loadEnv({ NODE_ENV: "production" })).getServerEnv().APP_ENV).toBe("production");
+  });
+
+  it("accepts a complete preview configuration", async () => {
+    const { getServerEnv } = await loadEnv({
+      NODE_ENV: "production",
+      APP_ENV: "preview",
+      ...previewCredentials,
+      DATABASE_URL: "postgresql://u:p@db:5432/fashion_preview",
+    });
+    expect(getServerEnv()).toMatchObject({ APP_ENV: "preview", PREVIEW_BASIC_AUTH_USER: "client" });
+  });
+
+  it("refuses to boot production when any preview-only setting is present", async () => {
+    for (const extra of [previewCredentials, { PREVIEW_EXTRA_FLAG: "1" }]) {
+      const { getServerEnv } = await loadEnv({ NODE_ENV: "production", ...extra });
+      expect(() => getServerEnv()).toThrow(/Environment separation check failed[\s\S]*Preview-only settings are set/);
+    }
+    const explicit = await loadEnv({ NODE_ENV: "production", APP_ENV: "production", PREVIEW_EXTRA_FLAG: "1" });
+    expect(() => explicit.getServerEnv()).toThrow(/Preview-only settings are set \(PREVIEW_EXTRA_FLAG\)/);
+  });
+
+  it("refuses a preview without credentials, and a preview pointed at a non-preview database", async () => {
+    const bare = await loadEnv({ NODE_ENV: "production", APP_ENV: "preview" });
+    expect(() => bare.getServerEnv()).toThrow(/PREVIEW_BASIC_AUTH_USER is required[\s\S]*PREVIEW_BASIC_AUTH_PASSWORD is required/);
+    const shared = await loadEnv({ NODE_ENV: "production", APP_ENV: "preview", ...previewCredentials, DATABASE_URL: "postgresql://u:p@db:5432/fashion_commerce" });
+    expect(() => shared.getServerEnv()).toThrow(/DATABASE_URL must point at a dedicated preview database/);
+  });
+
+  it("refuses an unknown APP_ENV and APP_ENV=development in a production build", async () => {
+    const unknown = await loadEnv({ APP_ENV: "staging" });
+    expect(() => unknown.getServerEnv()).toThrow(/Invalid server environment variables[\s\S]*APP_ENV/);
+    const dev = await loadEnv({ NODE_ENV: "production", APP_ENV: "development" });
+    expect(() => dev.getServerEnv()).toThrow(/not allowed in a production build/);
+  });
+
+  it("never echoes the credentials in an error", async () => {
+    const { getServerEnv } = await loadEnv({ NODE_ENV: "production", ...previewCredentials });
+    let message = "";
+    try {
+      getServerEnv();
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toMatch(/Preview-only settings/);
+    expect(message).not.toContain(previewCredentials.PREVIEW_BASIC_AUTH_PASSWORD);
   });
 });

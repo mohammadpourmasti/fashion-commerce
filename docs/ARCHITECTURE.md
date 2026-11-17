@@ -8,7 +8,7 @@ This keeps operations simple (one build, one database, one deploy) while
 preserving the seams needed to extract a module later if scale demands it.
 
 ```
-Browser ──► proxy.ts (locale negotiation)
+Browser ──► proxy.ts (preview gate, locale negotiation)
               │
               ▼
         Next.js App Router (src/app)        ← routing, rendering, server actions
@@ -47,7 +47,7 @@ src/
     global-not-found.tsx  Bilingual 404 for URLs matching no route
   config/env.ts           Zod-validated environment (public + server)
   instrumentation.ts      Validates server env at boot
-  proxy.ts                Locale redirect + NEXT_LOCALE cookie
+  proxy.ts                Preview gate (APP_ENV=preview), locale redirect + NEXT_LOCALE cookie
   modules/                Business modules (see below)
     registry.ts           All module descriptors + cycle check
   shared/
