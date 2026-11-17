@@ -56,8 +56,11 @@ USER 1001:1001
 EXPOSE 3000
 
 # busybox wget ships in the Alpine base layer (CONFIG_WGET=y); it exits non-zero
-# on connection errors and HTTP error statuses.
+# on connection errors and HTTP error statuses. In a private preview (APP_ENV=preview, ADR-032)
+# every request needs Basic Auth, so the check sends the container's own credentials; the gate
+# is not relaxed. `base64 -w 0` matters: without it busybox wraps long output across lines.
+# Outside a preview the check is unchanged.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget -qO /dev/null http://127.0.0.1:3000/fa || exit 1
+  CMD sh -c 'if [ "$APP_ENV" = "preview" ]; then wget -qO /dev/null --header "Authorization: Basic $(printf "%s:%s" "$PREVIEW_BASIC_AUTH_USER" "$PREVIEW_BASIC_AUTH_PASSWORD" | base64 -w 0)" http://127.0.0.1:3000/fa || exit 1; else wget -qO /dev/null http://127.0.0.1:3000/fa || exit 1; fi'
 
 CMD ["node", "server.js"]

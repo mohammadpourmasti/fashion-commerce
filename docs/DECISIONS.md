@@ -594,7 +594,7 @@ required at creation; publishing, variants, axes, images, listing and search sta
 **Consequences and risks:**
 
 - Basic Auth sends the password with every request: only safe over HTTPS, so use a per-person credential and rotate it. There is no rate limiting of failed attempts in the app; add it at the reverse proxy.
-- The Docker image healthcheck requests `/fa` without credentials and would see 401 in a preview; the preview compose file (S6) must override it with a check that carries the credentials or targets the proxy.
+- The Docker image healthcheck sends the container's own `PREVIEW_BASIC_AUTH_*` credentials when `APP_ENV=preview` (S1.1), so the gate is not relaxed; outside a preview it is unchanged. The credentials appear only in the in-container process arguments of the check.
 - The proxy now executes for every request, static files included; the cost is one cached environment read and an early return in production.
 - The Caddyfile has not been run against a live Caddy: its 401 response may not carry `X-Robots-Tag` (the app-level layer sets it on anything that reaches the app); verify in S6.
 - The `preview` database-name guard can be satisfied by naming alone; it does not replace separate credentials and hosts.

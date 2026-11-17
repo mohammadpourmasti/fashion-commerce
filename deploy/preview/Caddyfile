@@ -28,5 +28,9 @@
 		-Server
 	}
 
-	reverse_proxy app:3000
+	reverse_proxy app:3000 {
+		# The app also sets X-Robots-Tag; drop its copy so the response carries exactly one
+		# (the value above). header_down acts on the response coming from the backend.
+		header_down -X-Robots-Tag
+	}
 }
