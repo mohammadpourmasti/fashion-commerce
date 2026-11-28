@@ -1,90 +1,147 @@
+import Link from "next/link";
 import { localeMeta } from "@/shared/i18n/config";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
-import { ButtonLink, Container, Eyebrow, Heading, Rule } from "@/shared/ui";
+import { Container, Eyebrow, Heading } from "@/shared/ui";
+import { CampaignHero, type HeroSlide } from "./_components/campaign-hero";
+import { CampaignImage } from "./_components/campaign-image";
+import { HomeBenefits } from "./_components/home-benefits";
+import { HomeBestsellers } from "./_components/home-bestsellers";
+import { HomeCollections } from "./_components/home-collections";
+import { HomeCompleteLook } from "./_components/home-complete-look";
+import { HangerIcon } from "./_components/icons";
+import { StyleAssistant } from "./_components/style-assistant";
+import { ScrollReveal } from "./_components/scroll-reveal";
 
 export default async function HomePage() {
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
-  const index = new Intl.NumberFormat(localeMeta[locale].intl, { minimumIntegerDigits: 2 });
+  const number = new Intl.NumberFormat(localeMeta[locale].intl, { minimumIntegerDigits: 2 });
+  const { hero, story, experience, closing } = dict.home;
+  const placeholder = dict.campaign.placeholder;
 
-  const categories = [
-    { name: dict.nav.women, body: dict.home.categories.women },
-    { name: dict.nav.children, body: dict.home.categories.children },
-    { name: dict.nav.accessories, body: dict.home.categories.accessories },
-    { name: dict.nav.underwear, body: dict.home.categories.underwear },
-  ];
-  const services = [dict.home.services.stylist, dict.home.services.boutique, dict.home.services.care];
+  // Women and kids: subjects in the left third with heads near the top edge, so anchor left and top
+  // (phones show a narrow window of the wide photo; wide screens only trim vertically).
+  // Accessories: the bag sits right of centre, so phones frame the bag and scarf; the trim is vertical.
+  const heroPosition = { one: "object-[12%_0%]", two: "object-[10%_30%]", three: "object-[80%_40%]" } as const;
+  // Phones: the wide kids and accessories photos fill only the top band of the tall stage (the text
+  // sits on the ivory fade below), so cover-fitting shows most of the photo instead of a tall slice.
+  // The children photo has no open side for the copy, so on wide screens it keeps to the physical left
+  // 62% (below the header) and fades into the ground, which keeps both children whole.
+  const heroBand = {
+    one: undefined,
+    two: "max-lg:bottom-auto max-lg:h-[24rem] lg:top-20 lg:w-[62%] lg:ltr:end-auto lg:rtl:start-auto lg:[mask-image:linear-gradient(to_right,black_78%,transparent)]",
+    three: "max-lg:bottom-auto max-lg:h-[24rem]",
+  } as const;
+  const slides: HeroSlide[] = [
+    { id: "one", copy: hero.one, slot: "hero-1", href: `/${locale}/women` },
+    { id: "two", copy: hero.two, slot: "hero-2", href: `/${locale}/children` },
+    { id: "three", copy: hero.three, slot: "hero-3", href: `/${locale}/accessories` },
+  ].map(({ id, copy, slot, href }, i) => ({
+    id,
+    eyebrow: copy.eyebrow,
+    title: copy.title,
+    lead: copy.lead,
+    cta: copy.cta,
+    href,
+    media: (
+      <CampaignImage
+        slot={slot as "hero-1" | "hero-2" | "hero-3"}
+        alt={copy.alt}
+        label={placeholder}
+        sizes="(min-width: 1024px) 100vw, 360vw"
+        priority={i === 0}
+        className={heroBand[id as keyof typeof heroBand]}
+        imageClassName={heroPosition[id as keyof typeof heroPosition]}
+      />
+    ),
+  }));
+
+  const pillars = [experience.stylist, experience.boutique, experience.care];
+  const points = [story.pointOne, story.pointTwo, story.pointThree];
 
   return (
     <>
-      <section aria-labelledby="hero-title">
-        <Container className="grid gap-12 py-16 sm:py-24 lg:grid-cols-12 lg:items-end lg:gap-16 lg:py-32">
-          <div className="lg:col-span-7">
-            <Eyebrow>{dict.home.eyebrow}</Eyebrow>
-            <Heading as="h1" id="hero-title" level="display" className="mt-6">
-              {dict.home.title}
+      <ScrollReveal />
+      <CampaignHero
+        slides={slides}
+        labels={{
+          region: hero.label,
+          slide: hero.slide,
+          of: hero.of,
+          previous: hero.previous,
+          next: hero.next,
+          pause: hero.pause,
+          play: hero.play,
+        }}
+      />
+
+
+      <HomeCollections locale={locale} dict={dict} />
+      <HomeBenefits dict={dict} />
+      <HomeBestsellers locale={locale} dict={dict} />
+      <HomeCompleteLook locale={locale} dict={dict} />
+
+      {/* Brand story: the atelier photograph runs to the edge, with the text beside it. */}
+      <section id="house" aria-labelledby="house-title" className="scroll-mt-20 bg-ivory">
+        <div className="grid lg:grid-cols-2">
+          <div className="relative aspect-[4/3] overflow-hidden bg-champagne-soft lg:aspect-auto lg:min-h-[34rem]">
+            <CampaignImage slot="story" alt={story.alt} label={placeholder} sizes="(min-width: 1024px) 50vw, 100vw" imageClassName="object-[45%_center]" />
+          </div>
+          <div className="rise-in flex flex-col items-center justify-center px-6 py-14 text-center sm:px-14">
+            <Eyebrow>{story.eyebrow}</Eyebrow>
+            <Heading id="house-title" className="mt-4 text-espresso">
+              {story.title}
             </Heading>
-            <p className="mt-8 max-w-prose text-lead text-muted">{dict.home.lead}</p>
-            <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-4">
-              <ButtonLink href="#house" size="lg">
-                {dict.home.primaryCta}
-              </ButtonLink>
-              <ButtonLink href="#services" variant="quiet">
-                {dict.home.secondaryCta}
-              </ButtonLink>
-            </div>
+            <p className="mt-6 max-w-prose text-lead text-espresso">{story.body}</p>
+            <p className="mt-4 max-w-prose text-stone-ink">{story.bodyMore}</p>
+            <ul className="mt-10 grid w-full max-w-xl divide-y divide-champagne border-y border-champagne sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              {points.map((point) => (
+                <li key={point} className="px-3 py-4 text-sm font-medium">
+                  {point}
+                </li>
+              ))}
+            </ul>
           </div>
-
-          {/* Arched frame: reserved for campaign imagery from the media module. */}
-          <div aria-hidden className="lg:col-span-5">
-            <div className="relative mx-auto aspect-[4/5] w-full max-w-md overflow-hidden rounded-t-full bg-ivory-deep">
-              <div className="absolute inset-4 rounded-t-full border border-champagne/60" />
-              <div className="absolute inset-x-0 bottom-10 flex justify-center">
-                <span className="h-px w-16 bg-champagne" />
-              </div>
-            </div>
-          </div>
-        </Container>
+        </div>
       </section>
 
-      <section id="house" aria-labelledby="house-title" className="scroll-mt-8">
-        <Container>
-          <Rule />
-          <div className="flex items-baseline justify-between gap-6 py-10">
-            <Heading id="house-title">{dict.home.categoriesTitle}</Heading>
-            <Eyebrow>{dict.home.comingSoon}</Eyebrow>
+      {/* In-store and online pillars. */}
+      <section id="experience" aria-labelledby="experience-title" className="scroll-mt-20 border-y border-espresso/10 bg-sand">
+        <Container className="py-14 sm:py-20">
+          <div className="rise-in text-center">
+            <Eyebrow>{experience.eyebrow}</Eyebrow>
+            <Heading id="experience-title" className="mt-3 text-espresso">
+              {experience.title}
+            </Heading>
           </div>
-          <ul className="grid border-t border-line sm:grid-cols-2 lg:grid-cols-4">
-            {categories.map((category, i) => (
-              <li
-                key={category.name}
-                className="flex min-h-56 flex-col justify-between gap-10 border-b border-line py-8 sm:pe-6 sm:even:ps-6 lg:border-e lg:not-first:ps-6 lg:last:border-e-0"
-              >
-                <span className="font-display text-sm text-stone">{index.format(i + 1)}</span>
-                <div>
-                  <h3 className="font-display text-title">{category.name}</h3>
-                  <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted">{category.body}</p>
-                </div>
+          <ul className="mt-10 grid gap-4 sm:grid-cols-3 sm:gap-5">
+            {pillars.map((pillar, i) => (
+              <li key={pillar.title} className="bg-ivory px-6 py-8 text-center">
+                <span className="mx-auto flex size-10 items-center justify-center rounded-full border border-champagne text-sm">{number.format(i + 1)}</span>
+                <h3 className="mt-4 font-display text-title text-espresso">{pillar.title}</h3>
+                <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-stone-ink">{pillar.body}</p>
               </li>
             ))}
           </ul>
         </Container>
       </section>
 
-      <section id="services" aria-labelledby="services-title" className="mt-24 scroll-mt-8 bg-charcoal text-ivory sm:mt-32">
-        <Container className="py-20 sm:py-28">
-          <Heading id="services-title" className="text-ivory">
-            {dict.home.servicesTitle}
+      {/* Closing call to action. */}
+      <section aria-labelledby="closing-title" className="bg-ivory">
+        <Container className="rise-in py-14 text-center sm:py-20">
+          <HangerIcon width="36" height="36" className="mx-auto text-champagne" />
+          <Heading id="closing-title" className="mt-4 text-espresso">
+            {closing.title}
           </Heading>
-          <ul className="mt-14 grid gap-12 sm:grid-cols-3 sm:gap-10">
-            {services.map((service) => (
-              <li key={service.title} className="border-t border-champagne/50 pt-6">
-                <h3 className="text-base font-medium text-champagne">{service.title}</h3>
-                <p className="mt-3 text-sm leading-relaxed text-ivory/80">{service.body}</p>
-              </li>
-            ))}
-          </ul>
+          <p className="mx-auto mt-4 max-w-md text-lead text-stone-ink">{closing.body}</p>
+          <div className="mt-8 flex justify-center">
+            <Link href={`/${locale}/women`} className="inline-flex h-12 items-center justify-center gap-3 rounded-hairline bg-espresso px-8 text-sm font-medium whitespace-nowrap text-ivory transition-colors duration-300 hover:bg-espresso-soft">
+              {closing.cta}
+            </Link>
+          </div>
         </Container>
       </section>
+
+      <StyleAssistant labels={dict.home.assistant} />
     </>
   );
 }

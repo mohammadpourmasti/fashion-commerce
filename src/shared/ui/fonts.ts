@@ -22,6 +22,7 @@ export const latinSans = Instrument_Sans({
 
 export const persian = Vazirmatn({
   subsets: ["arabic", "latin"],
+  weight: ["400", "500", "600"],
   variable: "--font-persian",
   display: "swap",
 });

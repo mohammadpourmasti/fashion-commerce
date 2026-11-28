@@ -13,25 +13,27 @@ async function expectDocument(page: Page, locale: Locale) {
 }
 
 function switcher(page: Page, locale: Locale) {
-  return page.getByRole("navigation", { name: dictionaries[locale].nav.languageSwitch });
+  // The footer has a language switcher too, so look inside the header only.
+  return page.getByRole("banner").getByRole("navigation", { name: dictionaries[locale].nav.languageSwitch });
 }
 
 test.describe("text direction", () => {
   test("Persian (/fa) is RTL", async ({ page }) => {
     await page.goto("/fa");
     await expectDocument(page, "fa");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.fa.home.title);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.fa.home.hero.one.title);
   });
 
   test("English (/en) is LTR", async ({ page }) => {
     await page.goto("/en");
     await expectDocument(page, "en");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.en.home.title);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.en.home.hero.one.title);
   });
 
   test("the brand link points at the current locale", async ({ page }) => {
     await page.goto("/en");
-    await expect(page.getByRole("link", { name: dictionaries.en.brand.name })).toHaveAttribute(
+    const { wordmark, wordmarkLocal } = dictionaries.en.brand;
+    await expect(page.getByRole("banner").getByRole("link", { name: `${wordmark} — ${wordmarkLocal}` })).toHaveAttribute(
       "href",
       "/en",
     );
@@ -58,7 +60,7 @@ test.describe("language switching", () => {
 
     await expect(page).toHaveURL(/\/fa$/);
     await expectDocument(page, "fa");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.fa.home.title);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.fa.home.hero.one.title);
   });
 
   test("Persian → English flips back", async ({ page }) => {
@@ -67,7 +69,7 @@ test.describe("language switching", () => {
 
     await expect(page).toHaveURL(/\/en$/);
     await expectDocument(page, "en");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.en.home.title);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(dictionaries.en.home.hero.one.title);
   });
 
   test("remembers the choice in a cookie and uses it for /", async ({ page, context }) => {

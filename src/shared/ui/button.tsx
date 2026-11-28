@@ -9,9 +9,9 @@ const base =
   "inline-flex items-center justify-center gap-3 font-medium whitespace-nowrap transition-colors duration-300 ease-editorial disabled:pointer-events-none disabled:opacity-50";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-charcoal text-ivory hover:bg-charcoal-soft",
-  secondary: "border border-charcoal text-charcoal hover:bg-charcoal hover:text-ivory",
-  quiet: "link-underline px-0! text-charcoal",
+  primary: "bg-espresso text-ivory hover:bg-espresso-soft",
+  secondary: "border border-espresso text-espresso hover:bg-espresso hover:text-ivory",
+  quiet: "link-underline px-0! text-espresso",
 };
 
 const sizes: Record<Size, string> = {

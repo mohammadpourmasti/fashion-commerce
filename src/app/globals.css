@@ -1,37 +1,41 @@
 @import "tailwindcss";
 
 /*
- * Design system tokens. See docs/DEVELOPMENT_GUIDE.md § Design system and ADR-032.
+ * Design system tokens. See docs/DEVELOPMENT_GUIDE.md § Design system and ADR-033.
  *
- * Brand palette (fixed):
- *   Deep Burgundy #4A1F2D · Champagne #B69A70 · Warm Ivory #F2EDE5 · Main text #24151B
- *   Derived neutrals keep the same warm, plum-tinted undertone.
+ * Brand palette (ADR-034). Visual proportions are approximate: ivory 30, wine 25, sand 15, plum 15,
+ * espresso 8, champagne 7.
+ *   Warm Ivory #F4EEE5 · Sand #E8DCCB · Deep Wine #6B252D · Royal Plum #75445f · Champagne #B69A70 · Espresso #302321
  *
  * Contrast rules (WCAG 2.2 AA; src/shared/ui/palette-contrast.test.ts enforces them):
- *   - ink (#24151B)        15.0:1 on ivory → all text
- *   - burgundy             11.8:1 on ivory → headings, links, dark sections
- *   - ivory on burgundy    11.8:1 → text on dark sections
- *   - stone-ink             6.2:1 on ivory (5.5:1 on ivory-deep) → small secondary text
- *   - stone                 3.3:1 on ivory → large text (>= 24px), borders, icons only
- *   - champagne             2.3:1 on ivory → decorative accents only on light grounds;
- *                           5.1:1 on burgundy and 6.5:1 on ink → may be used as text there
+ *   - espresso (#302321)  13.1:1 on ivory (11.2:1 on sand) -> all text
+ *   - wine (#6B252D)       9.5:1 on ivory (8.1:1 on sand)  -> headings, links, buttons
+ *   - ivory on wine        9.5:1 -> button text, text on wine surfaces
+ *   - plum (#75445f)       6.6:1 on ivory (5.7:1 on sand) -> eyebrows and small headings;
+ *                          ivory on plum 6.6:1 -> text on plum surfaces
+ *   - stone-ink            5.9:1 on ivory (5.0:1 on sand)  -> small secondary text
+ *   - stone                3.8:1 on ivory                  -> large text (>= 24px), borders, icons only
+ *   - champagne            2.3:1 on ivory -> thin rules and details only, never text on light grounds;
+ *                          5.7:1 on espresso -> may be text there
  */
 @theme {
   /* Reset Tailwind's default palette so only brand colours are available. */
   --color-*: initial;
 
-  --color-ivory: #f2ede5;
-  --color-ivory-deep: #e8e0d5;
-  --color-charcoal: #24151b; /* main text; kept as the token name for dark grounds */
-  --color-charcoal-soft: #3b2a31;
-  --color-burgundy: #4a1f2d;
-  --color-burgundy-soft: #5c2a3b; /* hover on burgundy; ivory text only */
+  --color-ivory: #f4eee5;
+  --color-sand: #e8dccb;
+  --color-espresso: #302321;
+  --color-espresso-soft: #4a3a36;
+  --color-wine: #6b252d;
+  --color-wine-deep: #561d24; /* hover on wine; ivory text only */
+  --color-plum: #75445f; /* Royal Plum: secondary signature colour */
+  --color-plum-deep: #5f3650; /* hover on plum; ivory text only */
   --color-champagne: #b69a70;
-  --color-champagne-soft: #e3d6c0;
+  --color-champagne-soft: #eadfca;
   --color-white: #ffffff;
-  --color-stone: #8a7f82;
-  --color-stone-ink: #625459;
-  --color-line: #d9d0c3;
+  --color-stone: #85766c;
+  --color-stone-ink: #675850;
+  --color-line: #d9ccb9;
   --color-danger: #8c2f24;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -39,7 +43,7 @@
   /* Semantic aliases: prefer these in components. */
   --color-canvas: var(--color-ivory);
   --color-surface: var(--color-white);
-  --color-ink: var(--color-charcoal);
+  --color-ink: var(--color-espresso);
   --color-muted: var(--color-stone-ink);
   --color-accent: var(--color-champagne);
 
@@ -48,13 +52,13 @@
   --font-display: var(--font-latin-display), ui-serif, Georgia, serif;
 
   /* Fluid editorial type scale. */
-  --text-display: clamp(2.75rem, 1.6rem + 4.6vw, 5.75rem);
+  --text-display: clamp(2.25rem, 1.5rem + 3.2vw, 4.25rem);
   --text-display--line-height: 1.02;
-  --text-headline: clamp(1.875rem, 1.4rem + 1.9vw, 3rem);
+  --text-headline: clamp(1.625rem, 1.3rem + 1.3vw, 2.5rem);
   --text-headline--line-height: 1.1;
-  --text-title: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);
+  --text-title: clamp(1.125rem, 1.05rem + 0.35vw, 1.375rem);
   --text-title--line-height: 1.3;
-  --text-lead: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  --text-lead: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
   --text-lead--line-height: 1.65;
   --text-eyebrow: 0.6875rem;
   --text-eyebrow--line-height: 1.4;
@@ -62,9 +66,17 @@
   --tracking-eyebrow: 0.2em;
   --tracking-display: -0.02em;
 
-  /* Sharp, architectural edges: the brand avoids rounded "app" styling. */
+  /* Edges: sharp utilities remain available; the home page and footer use the rounded scale below. */
   --radius-none: 0;
   --radius-hairline: 2px;
+
+  /* Rounded UI scale (home page and footer): one value per role, no ad-hoc radii.
+     control: buttons and inputs · card: content and editorial cards · media: large photographs
+     · panel: large surfaces such as the footer and the experience panel. */
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+  --radius-media: 1.25rem;
+  --radius-panel: 1.5rem;
 
   --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -79,8 +91,32 @@
   --font-display: var(--font-persian), ui-sans-serif, system-ui, sans-serif;
   --tracking-eyebrow: 0;
   --tracking-display: 0;
-  --text-display--line-height: 1.3;
-  --text-headline--line-height: 1.45;
+
+  /* Vazirmatn at 400/500/600 only: "light" headings become medium, and sizes run one step
+     smaller than Latin because Persian glyphs are tall for their font-size. */
+  --font-weight-light: 500;
+  --font-weight-normal: 400;
+  --text-display: clamp(1.875rem, 1.4rem + 2.2vw, 3rem);
+  --text-display--line-height: 1.4;
+  --text-headline: clamp(1.5rem, 1.25rem + 1vw, 2.125rem);
+  --text-headline--line-height: 1.5;
+  --text-title: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+  --text-title--line-height: 1.6;
+  --text-lead: clamp(0.9375rem, 0.9rem + 0.2vw, 1.0625rem);
+  --text-lead--line-height: 1.9;
+}
+
+:lang(fa) body {
+  font-size: 0.9375rem;
+  line-height: 1.85;
+}
+
+:lang(fa) :is(h1, h2) {
+  font-weight: 500;
+}
+
+:lang(fa) :is(h3, h4) {
+  font-weight: 600;
 }
 
 @layer base {
@@ -99,11 +135,11 @@
 
   ::selection {
     background-color: var(--color-champagne-soft);
-    color: var(--color-charcoal);
+    color: var(--color-espresso);
   }
 
   :focus-visible {
-    outline: 1px solid var(--color-charcoal);
+    outline: 2px solid var(--color-espresso);
     outline-offset: 3px;
   }
 
@@ -131,6 +167,7 @@
 
   :lang(fa) .eyebrow {
     font-size: 0.8125rem;
+    font-weight: 500;
     text-transform: none;
   }
 
@@ -150,5 +187,262 @@
   .link-underline:hover,
   .link-underline:focus-visible {
     background-size: 100% 1px;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Motion (ADR-033). Only `transform` and `opacity` animate, so everything stays on the GPU.
+ * `prefers-reduced-motion` is honoured twice: the base layer shortens every duration, and the
+ * scroll-driven rules below only exist inside `no-preference`.
+ * ---------------------------------------------------------------------------------------- */
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hero-zoom {
+  from {
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@layer components {
+  /* One-time entrance on load. */
+  .reveal {
+    animation: reveal 900ms var(--ease-editorial) both;
+    animation-delay: var(--reveal-delay, 0ms);
+  }
+
+  /* Image inside a clipped frame: slow zoom on hover or focus. */
+  .art-zoom {
+    transition: transform 1200ms var(--ease-editorial);
+  }
+
+  .art-frame:hover .art-zoom,
+  .art-frame:focus-visible .art-zoom {
+    transform: scale(1.04);
+  }
+
+  /* Rule that draws in from the inline-start edge. */
+  .draw-rule {
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 700ms var(--ease-editorial);
+  }
+
+  [dir="rtl"] .draw-rule {
+    transform-origin: right;
+  }
+
+  .art-frame:hover .draw-rule,
+  .art-frame:focus-visible .draw-rule {
+    transform: scaleX(1);
+  }
+
+  /* Chip that slides up over a tile. Pointer devices only; touch gets the caption below instead. */
+  .tile-reveal {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .tile-reveal {
+      display: flex;
+      transform: translateY(101%);
+      transition: transform 600ms var(--ease-editorial);
+    }
+
+    .art-frame:hover .tile-reveal,
+    .art-frame:focus-visible .tile-reveal {
+      transform: none;
+    }
+  }
+
+  /* Hero carousel (src/app/[locale]/_components/campaign-hero.tsx). */
+  .hero-media {
+    opacity: 0;
+    transition: opacity 1200ms var(--ease-editorial);
+  }
+
+  .hero-media[data-active="true"] {
+    opacity: 1;
+  }
+
+  /* The zoom is anchored at the top so it never crops the model's head; only the bottom is trimmed. */
+  .hero-zoom {
+    transform-origin: 25% 0;
+  }
+
+  .hero-media[data-active="true"] .hero-zoom {
+    animation: hero-zoom 9s linear both;
+  }
+
+  /* Eyebrow with a short leading rule in the label's own colour (decorative). */
+  .eyebrow-rule {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .eyebrow-rule::before {
+    content: "";
+    width: 2rem;
+    height: 2px;
+    background-color: currentColor;
+  }
+
+  .hero-text {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 400ms ease,
+      visibility 0s 400ms;
+  }
+
+  .hero-text[data-active="true"] {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  .hero-text[data-active="true"] > * {
+    animation: reveal 900ms var(--ease-editorial) both;
+  }
+
+  .hero-text[data-active="true"] > :nth-child(2) {
+    animation-delay: 120ms;
+  }
+  .hero-text[data-active="true"] > :nth-child(3) {
+    animation-delay: 240ms;
+  }
+  .hero-text[data-active="true"] > :nth-child(4) {
+    animation-delay: 360ms;
+  }
+
+  .hero-progress {
+    transform-origin: left;
+    animation: progress var(--hero-duration, 7000ms) linear both;
+  }
+
+  [dir="rtl"] .hero-progress {
+    transform-origin: right;
+  }
+
+  /* Popover panels (mobile menu, search): fade and rise, kept out of the tab order when closed. */
+  .panel {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-0.5rem);
+    transition:
+      opacity 300ms ease,
+      transform 400ms var(--ease-editorial),
+      visibility 0s 400ms;
+  }
+
+  .panel[data-open="true"] {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition-delay: 0s;
+  }
+
+  .panel[data-open="true"] .panel-item {
+    animation: reveal 600ms var(--ease-editorial) both;
+    animation-delay: calc(var(--i, 0) * 60ms + 80ms);
+  }
+
+  /* Horizontal swipe row (phones) without a visible scrollbar. */
+  .swipe-row {
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .swipe-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .swipe-row > * {
+    scroll-snap-align: start;
+  }
+}
+
+/* Fallback for `.rise-in` without scroll-driven animations: scroll-reveal.tsx marks only the blocks
+   that start below the fold as pending, then as in. Without that script nothing is ever hidden. */
+.rise-in[data-reveal] {
+  transition:
+    opacity 800ms var(--ease-editorial),
+    transform 900ms var(--ease-editorial);
+}
+
+.rise-in[data-reveal="pending"] {
+  opacity: 0;
+  transform: translateY(1.5rem);
+}
+
+.rise-in[data-reveal="in"] {
+  opacity: 1;
+  transform: none;
+}
+
+@media print {
+  .rise-in[data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* Scroll-linked effects: progressive enhancement. Browsers without scroll-driven animations (or
+   with reduced motion) simply show the finished design. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    @keyframes parallax {
+      from {
+        transform: translateY(-5%) scale(1.12);
+      }
+      to {
+        transform: translateY(5%) scale(1.12);
+      }
+    }
+
+    @keyframes rise-in {
+      from {
+        opacity: 0;
+        transform: translateY(2rem);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .parallax {
+      animation: parallax linear both;
+      animation-timeline: view();
+      animation-range: cover;
+    }
+
+    .rise-in {
+      animation: rise-in linear both;
+      animation-timeline: view();
+      animation-range: entry 5% entry 40%;
+    }
   }
 }

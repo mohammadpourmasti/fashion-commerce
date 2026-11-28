@@ -15,3 +15,8 @@ export const commerceModule = {
   owns: ["cart", "order", "orderLine", "return", "priceList"],
   dependsOn: ["catalog", "inventory", "customers", "payments", "shipping"],
 } as const satisfies ModuleDescriptor;
+
+export * from "./domain/demo-catalog";
+export * from "./domain/demo-cart";
+export * from "./domain/demo-search";
+export * from "./domain/demo-checkout";

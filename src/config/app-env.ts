@@ -114,3 +114,49 @@ export function assertEnvironment(input: EnvironmentInput): AppEnv {
   if (issues.length > 0) throw new EnvironmentSeparationError(issues);
   return resolveAppEnv(input.nodeEnv, input.appEnv);
 }
+
+export interface RuntimeEnvironment {
+  readonly nodeEnv: NodeEnv;
+  readonly appEnv: AppEnv | undefined;
+}
+
+/**
+ * Interprets the raw NODE_ENV and APP_ENV strings for the display gates below, failing safe.
+ * An unset or empty APP_ENV is left to resolveAppEnv(); any other unrecognised APP_ENV gives
+ * null, which callers treat as "show nothing non-public". Only the exact values "development"
+ * and "test" count as a non-production NODE_ENV; anything else, including unset, is production.
+ */
+export function readRuntimeEnvironment(rawNodeEnv: string | undefined, rawAppEnv: string | undefined): RuntimeEnvironment | null {
+  const appEnv = APP_ENVS.find((value) => value === rawAppEnv);
+  if (appEnv === undefined && rawAppEnv !== undefined && rawAppEnv !== "") return null;
+  const nodeEnv: NodeEnv = rawNodeEnv === "development" || rawNodeEnv === "test" ? rawNodeEnv : "production";
+  return { nodeEnv, appEnv };
+}
+
+/**
+ * Allow-list for content that must never reach production: an explicit preview, or development
+ * outside a production build. Every other combination is refused, including APP_ENV=development
+ * in a production build. This is a second guard; environmentIssues() still rejects bad setups.
+ */
+function allowsNonPublicContent(nodeEnv: NodeEnv, appEnv: AppEnv | undefined): boolean {
+  const resolved = resolveAppEnv(nodeEnv, appEnv);
+  if (resolved === "preview") return true;
+  return resolved === "development" && (nodeEnv === "development" || nodeEnv === "test");
+}
+
+/**
+ * Whether the demo storefront (sample products, bag and wishlist, ADR-036) may be shown: development
+ * and the private preview only. Production always reads the real catalogue.
+ */
+export function showsDemoStore(nodeEnv: NodeEnv, appEnv: AppEnv | undefined): boolean {
+  return allowsNonPublicContent(nodeEnv, appEnv);
+}
+
+/**
+ * Whether labelled campaign-image placeholders may be shown (ADR-033). Only development and the
+ * private preview may; production never shows placeholder labels, it uses a plain neutral frame.
+ * Unset APP_ENV follows resolveAppEnv(), so an unconfigured production build is production.
+ */
+export function showsCampaignPlaceholders(nodeEnv: NodeEnv, appEnv: AppEnv | undefined): boolean {
+  return allowsNonPublicContent(nodeEnv, appEnv);
+}

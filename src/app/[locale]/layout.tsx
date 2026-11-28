@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
   return {
     metadataBase: new URL(publicEnv.NEXT_PUBLIC_SITE_URL),
-    title: { default: dict.meta.title, template: `%s — ${dict.meta.title}` },
+    title: { default: `${dict.meta.title} — ${dict.brand.slogan}`, template: `%s — ${dict.meta.title}` },
     description: dict.meta.description,
     alternates: {
       canonical: `/${locale}`,
@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport: Viewport = {
-  themeColor: "#f2ede5",
+  themeColor: "#f4eee5",
 };
 
 export default async function LocaleLayout({ children }: LayoutProps<"/[locale]">) {

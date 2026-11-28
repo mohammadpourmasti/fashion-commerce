@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { assertEnvironment, databaseName, EnvironmentSeparationError, environmentIssues, resolveAppEnv, type EnvironmentInput } from "./app-env";
+import {
+  assertEnvironment,
+  databaseName,
+  EnvironmentSeparationError,
+  environmentIssues,
+  readRuntimeEnvironment,
+  resolveAppEnv,
+  showsCampaignPlaceholders,
+  showsDemoStore,
+  type AppEnv,
+  type EnvironmentInput,
+  type NodeEnv,
+} from "./app-env";
 
 const PASSWORD = "a-long-preview-password-1";
 const base: EnvironmentInput = { nodeEnv: "production", appEnv: undefined, previewKeys: [], previewUser: undefined, previewPassword: undefined, databaseUrls: [] };
@@ -95,5 +107,58 @@ describe("assertEnvironment", () => {
     expect(error).toBeInstanceOf(EnvironmentSeparationError);
     expect((error as EnvironmentSeparationError).issues).toHaveLength(2);
     expect((error as Error).message).toMatch(/Environment separation check failed/);
+  });
+});
+
+/** Every NODE_ENV and APP_ENV combination, with whether non-public content may be shown. */
+const GATE_MATRIX: readonly (readonly [NodeEnv, AppEnv | undefined, boolean])[] = [
+  ["development", undefined, true],
+  ["development", "development", true],
+  ["development", "preview", true],
+  ["development", "production", false],
+  ["test", undefined, true],
+  ["test", "development", true],
+  ["test", "preview", true],
+  ["test", "production", false],
+  ["production", undefined, false],
+  ["production", "development", false],
+  ["production", "preview", true],
+  ["production", "production", false],
+];
+
+describe.each([
+  ["showsDemoStore", showsDemoStore],
+  ["showsCampaignPlaceholders", showsCampaignPlaceholders],
+] as const)("%s", (_name, gate) => {
+  it.each(GATE_MATRIX)("NODE_ENV=%s APP_ENV=%s gives %s", (nodeEnv, appEnv, expected) => {
+    expect(gate(nodeEnv, appEnv)).toBe(expected);
+  });
+
+  it("stays closed for values that slip past the types", () => {
+    expect(gate("production", "staging" as AppEnv)).toBe(false);
+    expect(gate("development", "staging" as AppEnv)).toBe(false);
+    expect(gate("staging" as NodeEnv, undefined)).toBe(false);
+    expect(gate("staging" as NodeEnv, "development")).toBe(false);
+  });
+});
+
+describe("readRuntimeEnvironment", () => {
+  it("passes recognised values through and treats an empty APP_ENV as unset", () => {
+    expect(readRuntimeEnvironment("development", undefined)).toEqual({ nodeEnv: "development", appEnv: undefined });
+    expect(readRuntimeEnvironment("test", "")).toEqual({ nodeEnv: "test", appEnv: undefined });
+    expect(readRuntimeEnvironment("production", "preview")).toEqual({ nodeEnv: "production", appEnv: "preview" });
+  });
+
+  it("treats a missing or unknown NODE_ENV as production", () => {
+    for (const raw of [undefined, "", "Development", "dev", "staging", " test"]) {
+      expect(readRuntimeEnvironment(raw, undefined)).toEqual({ nodeEnv: "production", appEnv: undefined });
+    }
+  });
+
+  it("refuses an unrecognised APP_ENV instead of treating it as unset", () => {
+    for (const raw of ["Preview", "PRODUCTION", "prod", "staging", " preview", "development ", " "]) {
+      expect(readRuntimeEnvironment("development", raw)).toBeNull();
+      expect(readRuntimeEnvironment("production", raw)).toBeNull();
+    }
   });
 });
