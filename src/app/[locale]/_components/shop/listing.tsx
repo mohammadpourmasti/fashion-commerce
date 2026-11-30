@@ -1,29 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import {
-  DEMO_SORTS, demoColors, demoProducts, demoShapes, demoSizes, demoTypes, filterDemoProducts,
-  type DemoCollection, type DemoColor, type DemoFilters, type DemoShape, type DemoSort,
-} from "@/modules/commerce";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
 import { CatalogTile } from "./catalog-tile";
+import { filterProducts, SORTS, type ListingFilters, type ListingOptions, type ProductSummary, type Sort } from "./shop-view";
 
 const select = "min-h-11 max-w-44 field-sizing-content cursor-pointer bg-transparent px-1 text-sm hover:underline hover:underline-offset-4";
 const density = "inline-flex size-9 items-center justify-center border";
 
-/** A collection's products with type, colour and size filters and price sorting. */
-export function Listing({ collection, locale, copy }: { collection: DemoCollection; locale: Locale; copy: Dictionary["shop"] }) {
-  const [filters, setFilters] = useState<DemoFilters>({ sort: "newest" });
+/**
+ * A collection's products with type, colour and size filters and price sorting. The products and the
+ * filter choices come from the server; this component only filters and sorts what it was given.
+ */
+export function Listing({ products, options, locale, copy }: { products: readonly ProductSummary[]; options: ListingOptions; locale: Locale; copy: Dictionary["shop"] }) {
+  const [filters, setFilters] = useState<ListingFilters>({ sort: "newest" });
   const [dense, setDense] = useState(true);
-  const all = demoProducts.filter((p) => p.collection === collection);
-  const shown = filterDemoProducts(all, filters);
-  const shapes = demoShapes.filter((s) => all.some((p) => p.shape === s));
-  const colors = (Object.keys(demoColors) as DemoColor[]).filter((c) => all.some((p) => p.colors.includes(c)));
-  const sizes = [...new Set(all.flatMap((p) => demoSizes[p.sizeScale] as readonly string[]))].filter((s) => s !== "one");
-  const set = (patch: Partial<DemoFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  const sortLabels: Record<DemoSort, string> = { newest: copy.sortNewest, "price-asc": copy.sortPriceAsc, "price-desc": copy.sortPriceDesc };
+  const shown = filterProducts(products, filters);
+  const { shapes, colors, sizes } = options;
+  const set = (patch: Partial<ListingFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const sortLabels: Record<Sort, string> = { newest: copy.sortNewest, "price-asc": copy.sortPriceAsc, "price-desc": copy.sortPriceDesc };
   const filtered = Boolean(filters.shape || filters.color || filters.size);
 
   return (
@@ -34,10 +31,10 @@ export function Listing({ collection, locale, copy }: { collection: DemoCollecti
       <div role="group" aria-label={copy.filters} className="sticky top-16 z-30 border-b border-espresso/10 bg-ivory sm:top-20">
         <div className="flex flex-wrap items-center justify-between gap-x-6 px-3 py-1 sm:px-5">
           <div className="flex flex-wrap items-center gap-x-4 sm:gap-x-6">
-            <select aria-label={copy.type} className={select} value={filters.shape ?? ""} onChange={(e) => set({ shape: (e.target.value || undefined) as DemoShape | undefined })}>
+            <select aria-label={copy.type} className={select} value={filters.shape ?? ""} onChange={(e) => set({ shape: e.target.value || undefined })}>
               <option value="">{copy.type}</option>
               {shapes.map((s) => (
-                <option key={s} value={s}>{demoTypes[s][locale]}</option>
+                <option key={s.id} value={s.id}>{s.name[locale]}</option>
               ))}
             </select>
             {sizes.length ? (
@@ -48,10 +45,10 @@ export function Listing({ collection, locale, copy }: { collection: DemoCollecti
                 ))}
               </select>
             ) : null}
-            <select aria-label={copy.color} className={select} value={filters.color ?? ""} onChange={(e) => set({ color: (e.target.value || undefined) as DemoColor | undefined })}>
+            <select aria-label={copy.color} className={select} value={filters.color ?? ""} onChange={(e) => set({ color: e.target.value || undefined })}>
               <option value="">{copy.color}</option>
               {colors.map((c) => (
-                <option key={c} value={c}>{demoColors[c].name[locale]}</option>
+                <option key={c.id} value={c.id}>{c.name[locale]}</option>
               ))}
             </select>
             {filtered ? (
@@ -64,8 +61,8 @@ export function Listing({ collection, locale, copy }: { collection: DemoCollecti
             <p className="text-sm text-stone-ink" role="status">
               {new Intl.NumberFormat(localeMeta[locale].intl).format(shown.length)} {copy.results}
             </p>
-            <select aria-label={copy.sort} className={select} value={filters.sort} onChange={(e) => set({ sort: e.target.value as DemoSort })}>
-              {DEMO_SORTS.map((s) => (
+            <select aria-label={copy.sort} className={select} value={filters.sort} onChange={(e) => set({ sort: e.target.value as Sort })}>
+              {SORTS.map((s) => (
                 <option key={s} value={s}>{sortLabels[s]}</option>
               ))}
             </select>

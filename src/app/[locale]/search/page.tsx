@@ -11,6 +11,7 @@ import { collectionName, collections } from "../_components/categories";
 import { catalogGrid } from "../_components/shop/catalog-grid";
 import { CatalogTile } from "../_components/shop/catalog-tile";
 import { demoStoreEnabled } from "../_components/shop/demo-enabled";
+import { demoSummary } from "../_components/shop/demo-views";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).search.title, robots: { index: false } };
@@ -67,7 +68,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/[locale]/se
           <ul className={`${catalogGrid} pb-12`}>
             {results.map((p) => (
               <li key={p.id} className="min-w-0">
-                <CatalogTile product={p} locale={locale} copy={dict.shop} />
+                <CatalogTile product={demoSummary(p)} locale={locale} copy={dict.shop} />
               </li>
             ))}
           </ul>

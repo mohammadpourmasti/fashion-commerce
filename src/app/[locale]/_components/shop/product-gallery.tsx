@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { DemoColor, DemoShape } from "@/modules/commerce";
+import type { DemoShape } from "@/modules/commerce";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
 import { ArrowIcon } from "../icons";
@@ -13,7 +13,7 @@ const VIEWS = [0, 1, 2, 3] as const;
 const arrow = "absolute top-1/2 inline-flex size-11 -translate-y-1/2 items-center justify-center bg-ivory/80 hover:bg-ivory";
 
 /** A thumbnail rail beside one large view, with previous and next arrows. */
-export function ProductGallery({ shape, color, copy, number }: { shape: DemoShape; color: DemoColor; copy: Dictionary["shop"]; number: Intl.NumberFormat }) {
+export function ProductGallery({ shape, fill, copy, number }: { shape: DemoShape; fill: string; copy: Dictionary["shop"]; number: Intl.NumberFormat }) {
   const [view, setView] = useState(0);
   const step = (by: number) => setView((v) => (v + by + VIEWS.length) % VIEWS.length);
   return (
@@ -22,13 +22,13 @@ export function ProductGallery({ shape, color, copy, number }: { shape: DemoShap
         {VIEWS.map((i) => (
           <li key={i}>
             <button type="button" aria-pressed={view === i} aria-label={`${copy.view} ${number.format(i + 1)}`} onClick={() => setView(i)} className={cn("block w-full border", view === i ? "border-espresso" : "border-transparent")}>
-              <ProductArt shape={shape} color={color} className="aspect-[3/4] w-full" />
+              <ProductArt shape={shape} fill={fill} className="aspect-[3/4] w-full" />
             </button>
           </li>
         ))}
       </ul>
       <div className="relative order-1 min-w-0 flex-1 sm:order-2">
-        <ProductArt shape={shape} color={color} className="aspect-[3/4] w-full" />
+        <ProductArt shape={shape} fill={fill} className="aspect-[3/4] w-full" />
         {/* The arrows point along the reading direction (the icon flips itself in RTL). */}
         <button type="button" aria-label={copy.previousView} onClick={() => step(-1)} className={cn(arrow, "start-2")}>
           <ArrowIcon className="rotate-180" />

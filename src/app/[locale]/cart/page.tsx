@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { demoStoreEnabled } from "../_components/shop/demo-enabled";
 import { CartView } from "../_components/shop/cart-view";
+import { demoShopCatalog } from "../_components/shop/demo-views";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
 import { ButtonLink } from "@/shared/ui";
 import { StatePage } from "../_components/state-page";
@@ -15,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function Content() {
   await connection();
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
-  if (demoStoreEnabled()) return <CartView locale={locale} copy={dict.shop} empty={dict.cart} />;
+  if (demoStoreEnabled()) return <CartView catalog={demoShopCatalog()} locale={locale} copy={dict.shop} empty={dict.cart} />;
   return (
     <StatePage
       eyebrow={dict.cart.title}

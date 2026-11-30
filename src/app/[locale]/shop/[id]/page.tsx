@@ -8,6 +8,7 @@ import { Container, Heading } from "@/shared/ui";
 import { Breadcrumb } from "../../_components/breadcrumb";
 import { collectionName } from "../../_components/categories";
 import { demoStoreEnabled } from "../../_components/shop/demo-enabled";
+import { demoShopCatalog, demoSummary, demoView } from "../../_components/shop/demo-views";
 import { ProductDetail } from "../../_components/shop/product-detail";
 import { catalogGrid } from "../../_components/shop/catalog-grid";
 import { CatalogTile } from "../../_components/shop/catalog-tile";
@@ -34,15 +35,17 @@ async function DemoProductContent({ params }: { params: PageProps<"/[locale]/sho
             { label: product.name[locale] },
           ]}
         />
-        {/* Keyed so the choices reset when moving to another product. */}
-        <ProductDetail key={product.id} product={product} locale={locale} copy={dict.shop} />
+        {/* Keyed so the choices reset when moving to another product. `catalog` is every sample product
+            (adding to the bag rewrites it against the full list); a real catalogue should check on the
+            server instead of sending every product to the page. */}
+        <ProductDetail key={product.id} product={demoView(product)} catalog={demoShopCatalog()} locale={locale} copy={dict.shop} />
       </Container>
       <section aria-labelledby="similar-title" className="border-t border-espresso/10">
         <Heading id="similar-title" level="title" className="py-8 text-center sm:py-10">{dict.shop.similar}</Heading>
         <ul className={`${catalogGrid} pb-12`}>
           {relatedDemoProducts(product).map((p) => (
             <li key={p.id} className="min-w-0">
-              <CatalogTile product={p} locale={locale} copy={dict.shop} />
+              <CatalogTile product={demoSummary(p)} locale={locale} copy={dict.shop} />
             </li>
           ))}
         </ul>

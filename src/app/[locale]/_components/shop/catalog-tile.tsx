@@ -1,22 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import type { DemoProduct } from "@/modules/commerce";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { ProductArt } from "./product-art";
 import { priceText, shopHref } from "./product-tile";
+import type { ProductSummary } from "./shop-view";
 import { WishButton } from "./wish-button";
 
 /** A tall catalogue card: picture area to the edges, then name, price and colour count. */
-export function CatalogTile({ product, locale, copy }: { product: DemoProduct; locale: Locale; copy: Dictionary["shop"] }) {
+export function CatalogTile({ product, locale, copy }: { product: ProductSummary; locale: Locale; copy: Dictionary["shop"] }) {
   const name = product.name[locale];
   const extra = product.colors.length - 1;
   return (
     <div className="relative">
       <Link href={shopHref(locale, product.id)} className="group block">
         <span className="relative block overflow-hidden bg-sand">
-          <ProductArt shape={product.shape} color={product.colors[0]} className="aspect-[2/3] w-full transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none" />
+          <ProductArt shape={product.shape} fill={product.colors[0]?.hex} className="aspect-[2/3] w-full transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none" />
           <span className="absolute inset-x-0 bottom-3 text-center text-xs text-stone-ink">{copy.imageSoon}</span>
         </span>
         <span className="block px-3 pt-3">

@@ -1,16 +1,17 @@
 "use client";
 
-import { findDemoProduct } from "@/modules/commerce";
 import type { Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { ButtonLink, Container, Heading } from "@/shared/ui";
 import { HangerIcon } from "../icons";
 import { catalogGrid } from "./catalog-grid";
 import { CatalogTile } from "./catalog-tile";
+import type { ShopCatalog } from "./shop-view";
 import { useWishlist } from "./storage";
 
-export function WishlistView({ locale, copy, text }: { locale: Locale; copy: Dictionary["shop"]; text: Dictionary["wishlist"] }) {
-  const { ids } = useWishlist();
+/** The wishlist page. `catalog` is every product the shop sells, built on the server (ADR-036). */
+export function WishlistView({ catalog, locale, copy, text }: { catalog: ShopCatalog; locale: Locale; copy: Dictionary["shop"]; text: Dictionary["wishlist"] }) {
+  const { ids } = useWishlist(catalog);
   if (ids === null) return <p className="py-24 text-center text-muted">{copy.loading}</p>;
   if (ids.length === 0) {
     return (
@@ -29,7 +30,7 @@ export function WishlistView({ locale, copy, text }: { locale: Locale; copy: Dic
       <ul className={`${catalogGrid} mt-8`}>
         {ids.map((id) => (
           <li key={id} className="min-w-0">
-            <CatalogTile product={findDemoProduct(id)!} locale={locale} copy={copy} />
+            <CatalogTile product={catalog[id]!} locale={locale} copy={copy} />
           </li>
         ))}
       </ul>

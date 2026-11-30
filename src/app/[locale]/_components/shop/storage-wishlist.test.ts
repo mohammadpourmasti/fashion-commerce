@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { demoShopCatalog } from "./demo-views";
+
 const WISH_KEY = "avenor.demo.wishlist";
 
 /** The hook's actions, running against a stored wishlist. */
@@ -17,7 +19,7 @@ async function loadWishlist(stored: unknown) {
   let wishlist!: ReturnType<typeof useWishlist>;
   renderToString(
     createElement(function Probe() {
-      wishlist = useWishlist();
+      wishlist = useWishlist(demoShopCatalog());
       return null;
     }),
   );

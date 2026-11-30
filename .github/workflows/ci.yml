@@ -49,6 +49,11 @@ jobs:
       - name: Production build
         run: npm run build
 
+      # Fails if any sample-catalogue data (ADR-036) is in the browser-reachable
+      # output of the build above. Static scan only: no server, no secrets.
+      - name: Demo-catalogue leak check
+        run: npm run check:demo-leak
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 

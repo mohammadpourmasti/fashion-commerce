@@ -5,6 +5,7 @@ import type { Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { Container } from "@/shared/ui";
 import { demoStoreEnabled } from "./shop/demo-enabled";
+import { demoSummary } from "./shop/demo-views";
 import { ProductArt } from "./shop/product-art";
 import { ProductTile } from "./shop/product-tile";
 
@@ -47,7 +48,7 @@ async function Items({ locale, dict }: { locale: Locale; dict: Dictionary }) {
       <Row label={dict.home.bestsellers.title}>
         {DEMO_PICKS.flatMap((id) => findDemoProduct(id) ?? []).map((product) => (
           <li key={product.id} className={itemClass}>
-            <ProductTile product={product} locale={locale} copy={dict.shop} />
+            <ProductTile product={demoSummary(product)} locale={locale} copy={dict.shop} />
           </li>
         ))}
       </Row>

@@ -7,7 +7,7 @@ inventory, Persian (RTL) and English (LTR), multi-currency, AI styling.
 npm install
 npm run dev      # http://localhost:3000
 npm test         # unit tests (Vitest)
-npm run check    # lint + typecheck + unit tests + production build
+npm run check    # lint + typecheck + unit tests + db:check + production build + demo-leak scan
 npm run build && npm run test:e2e   # end-to-end tests (Playwright)
 docker compose up -d                # local PostgreSQL (needs Docker)
 npm run test:db                     # DB integration tests (needs TEST_DATABASE_URL)

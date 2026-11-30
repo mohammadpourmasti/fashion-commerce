@@ -3,9 +3,12 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CartLine } from "@/modules/commerce";
+import { demoShopCatalog } from "./demo-views";
 
 const CART_KEY = "avenor.demo.cart";
 const WISH_KEY = "avenor.demo.wishlist";
+/** The products the demo pages pass in (built on the server in the app). */
+const catalog = demoShopCatalog();
 const blazer: CartLine = { productId: "w-blazer", color: "cream", size: "M", model: 0, quantity: 1 };
 const large: CartLine = { ...blazer, size: "L" };
 
@@ -41,8 +44,8 @@ async function loadHooks() {
   // The actions need no mounted component; one server render is enough to obtain them.
   renderToString(
     createElement(function Probe() {
-      cart = useCart();
-      wishlist = useWishlist();
+      cart = useCart(catalog);
+      wishlist = useWishlist(catalog);
       return null;
     }),
   );

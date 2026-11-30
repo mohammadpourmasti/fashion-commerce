@@ -33,7 +33,8 @@ npm run dev                    # http://localhost:3000 → redirects to /fa or /
 | `npm run db:status` / `db:migrate` / `db:migrate:down` | Migration CLI (needs `MIGRATION_DATABASE_URL` or `DATABASE_URL`) |
 | `npm run db:generate` | `drizzle-kit` drafts SQL into git-ignored `drizzle/_generated/` for review |
 | `npm run test:e2e` | Playwright end-to-end tests against the production build (run `npm run build` first) |
-| `npm run check` | lint + typecheck + unit tests + `db:check` + build — run before every commit |
+| `npm run check:demo-leak` | Scans the browser-reachable files of the last build (`.next/static` and the prerendered `.next/server/app` output) for sample-catalogue data (ADR-036); pass a URL (`npx tsx scripts/check-demo-leak.ts http://localhost:3100`) to also check a running `next start` of that build |
+| `npm run check` | lint + typecheck + unit tests + `db:check` + build + `check:demo-leak` — run before every commit |
 
 ## Next.js version note
 
@@ -238,10 +239,13 @@ throwaway local-PostgreSQL development URL.
 ### CI
 
 `.github/workflows/ci.yml` runs on pushes to `main`/`master` and on pull
-requests: `npm ci` → lint → typecheck → unit tests → production build →
-Playwright → (separate job) `docker build`. Playwright runs after the build
-because it serves that build. The build downloads Google Fonts (ADR-005), so
-runners need network access.
+requests: `npm ci` → lint → typecheck → unit tests → `db:check` → production
+build → demo-catalogue leak scan (`check:demo-leak`, ADR-036) → Playwright;
+separate jobs run the PostgreSQL integration tests (`test:db`) and
+`docker build`. The leak scan fails the job if sample-catalogue data appears in
+the build's browser-reachable output. Playwright runs after the build because
+it serves that build. The build downloads Google Fonts (ADR-005), so runners
+need network access.
 
 ## Local database
 

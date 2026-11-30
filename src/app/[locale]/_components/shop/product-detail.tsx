@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
-import { demoColors, demoSizes, MAX_LINE_QUANTITY, type AddOutcome, type DemoColor, type DemoProduct } from "@/modules/commerce";
+import { MAX_LINE_QUANTITY, type StoredAddOutcome, type StoredCartLine } from "@/shared/cart/cart-lines";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
@@ -11,22 +11,28 @@ import { addFeedback } from "./add-feedback";
 import { ProductArt } from "./product-art";
 import { ProductGallery } from "./product-gallery";
 import { priceText } from "./product-tile";
+import type { ProductView, ShopCatalog } from "./shop-view";
 import { useCart } from "./storage";
 import { WishButton } from "./wish-button";
 
 const option = "inline-flex min-h-11 cursor-pointer items-center justify-center border px-3 text-center text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-espresso";
 const optionState = (on: boolean) => (on ? "border-espresso bg-espresso text-ivory" : "border-espresso/20 hover:border-espresso");
 
-/** Gallery beside colour, style, size and quantity choices, add to bag, details and common questions. */
-export function ProductDetail({ product, locale, copy }: { product: DemoProduct; locale: Locale; copy: Dictionary["shop"] }) {
-  const sizes = demoSizes[product.sizeScale] as readonly string[];
-  const [color, setColor] = useState<DemoColor>(product.colors[0]!);
+/**
+ * Gallery beside colour, style, size and quantity choices, add to bag, details and common questions.
+ * `catalog` is every product the shop sells: adding to the bag rewrites it and keeps only what the
+ * catalogue confirms.
+ */
+export function ProductDetail({ product, catalog, locale, copy }: { product: ProductView; catalog: ShopCatalog; locale: Locale; copy: Dictionary["shop"] }) {
+  const sizes = product.sizes;
+  const [colorId, setColor] = useState(product.colors[0]!.id);
+  const color = product.colors.find((c) => c.id === colorId) ?? product.colors[0]!;
   const [model, setModel] = useState(0);
   const [size, setSize] = useState<string | null>(sizes.length === 1 ? sizes[0]! : null);
   const [quantity, setQuantity] = useState(1);
-  const [status, setStatus] = useState<"idle" | "choose-size" | AddOutcome>("idle");
+  const [status, setStatus] = useState<"idle" | "choose-size" | StoredAddOutcome<StoredCartLine>>("idle");
   const [guideOpen, setGuideOpen] = useState(false);
-  const { add } = useCart();
+  const { add } = useCart(catalog);
   // Unique per instance: Next.js can keep the previous product mounted but hidden.
   const group = useId();
   const name = product.name[locale];
@@ -35,7 +41,7 @@ export function ProductDetail({ product, locale, copy }: { product: DemoProduct;
 
   const submit = () => {
     if (!size) return setStatus("choose-size");
-    setStatus(add({ productId: product.id, color, size, model, quantity }));
+    setStatus(add({ productId: product.id, color: color.id, size, model, quantity }));
   };
 
   const folds = [
@@ -48,7 +54,7 @@ export function ProductDetail({ product, locale, copy }: { product: DemoProduct;
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-12">
       {/* The pictures stay in view while the information column scrolls. */}
       <div className="lg:sticky lg:top-24">
-        <ProductGallery shape={product.shape} color={color} copy={copy} number={number} />
+        <ProductGallery shape={product.shape} fill={color.hex} copy={copy} number={number} />
       </div>
 
       <div>
@@ -64,13 +70,13 @@ export function ProductDetail({ product, locale, copy }: { product: DemoProduct;
         </ul>
 
         <fieldset className="mt-7">
-          <legend className="text-sm font-medium">{copy.color}: <span className="font-normal text-stone-ink">{demoColors[color].name[locale]}</span></legend>
+          <legend className="text-sm font-medium">{copy.color}: <span className="font-normal text-stone-ink">{color.name[locale]}</span></legend>
           {/* One small picture per colour, ready to become that colour's photograph. */}
           <div className="mt-3 flex flex-wrap gap-2">
             {product.colors.map((c) => (
-              <label key={c} className={cn("block w-14 cursor-pointer border has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-espresso", c === color ? "border-espresso" : "border-transparent")}>
-                <input type="radio" name={`color-${group}`} className="sr-only" checked={c === color} onChange={() => { setColor(c); setStatus("idle"); }} aria-label={demoColors[c].name[locale]} />
-                <ProductArt shape={product.shape} color={c} className="aspect-[3/4] w-full" />
+              <label key={c.id} className={cn("block w-14 cursor-pointer border has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-espresso", c.id === color.id ? "border-espresso" : "border-transparent")}>
+                <input type="radio" name={`color-${group}`} className="sr-only" checked={c.id === color.id} onChange={() => { setColor(c.id); setStatus("idle"); }} aria-label={c.name[locale]} />
+                <ProductArt shape={product.shape} fill={c.hex} className="aspect-[3/4] w-full" />
               </label>
             ))}
           </div>

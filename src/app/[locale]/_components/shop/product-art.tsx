@@ -1,4 +1,4 @@
-import { demoColors, type DemoColor, type DemoShape } from "@/modules/commerce";
+import type { DemoShape } from "@/modules/commerce";
 import { cn } from "@/shared/lib/cn";
 
 /** Generic outlines, so a product without photography never looks like a real photograph. */
@@ -21,12 +21,12 @@ const outlines: Record<DemoShape, string> = {
   robe: "M36 16 22 24l-8 46 12 2 4-26-3 52h46l-3-52 4 26 12-2-8-46-14-8-14 40ZM28 58h44M48 58l-4 24M52 58l6 22",
 };
 
-/** The picture area of a product that has no photograph yet; the outline takes the chosen colour. */
-export function ProductArt({ shape, color, className }: { shape: DemoShape; color?: DemoColor; className?: string }) {
+/** The picture area of a product that has no photograph yet; the outline takes the chosen colour (`fill`, a CSS colour). */
+export function ProductArt({ shape, fill, className }: { shape: DemoShape; fill?: string; className?: string }) {
   return (
     <span className={cn("flex items-center justify-center bg-sand", className)} aria-hidden="true">
       <svg viewBox="0 0 100 108" className="w-3/5 max-w-72 text-stone" fill="none" stroke="currentColor" strokeWidth="0.9" strokeLinejoin="round" strokeLinecap="round">
-        <path d={outlines[shape]} style={color ? { fill: demoColors[color].hex, fillOpacity: 0.8 } : undefined} />
+        <path d={outlines[shape]} style={fill ? { fill, fillOpacity: 0.8 } : undefined} />
       </svg>
     </span>
   );

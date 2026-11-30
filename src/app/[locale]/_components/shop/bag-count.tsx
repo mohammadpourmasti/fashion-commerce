@@ -1,9 +1,13 @@
 "use client";
 
-import { cartCount } from "@/modules/commerce";
-import { useCart } from "./storage";
+import { cartCount, parseStoredLines } from "@/shared/cart/cart-lines";
+import { CART_KEY, json, useStored } from "./browser-store";
 
+/**
+ * The number beside the bag icon. It is on every page, so it counts the stored lines by their shape
+ * alone and needs no catalogue. It only reads storage.
+ */
 export function BagCount({ intl }: { intl: string }) {
-  const { lines } = useCart();
-  return <span className="text-sm tabular-nums">{new Intl.NumberFormat(intl).format(lines ? cartCount(lines) : 0)}</span>;
+  const text = useStored(CART_KEY);
+  return <span className="text-sm tabular-nums">{new Intl.NumberFormat(intl).format(text === null ? 0 : cartCount(parseStoredLines(json(text))))}</span>;
 }

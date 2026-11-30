@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { cartSubtotal, demoColors, findDemoProduct, lineKey, lineTotal, MAX_LINE_QUANTITY } from "@/modules/commerce";
+import { cartSubtotalAgainst, lineKey, MAX_LINE_QUANTITY } from "@/shared/cart/cart-lines";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { ButtonLink, Container, Heading } from "@/shared/ui";
 import { HangerIcon } from "../icons";
 import { ProductArt } from "./product-art";
 import { priceText, shopHref } from "./product-tile";
+import { cartCatalogOf, colorOf, type ShopCatalog } from "./shop-view";
 import { useCart } from "./storage";
 
-export function CartView({ locale, copy, empty }: { locale: Locale; copy: Dictionary["shop"]; empty: Dictionary["cart"] }) {
-  const { lines, setQuantity, remove } = useCart();
+/** The bag page. `catalog` is every product the shop sells, built on the server (ADR-036). */
+export function CartView({ catalog, locale, copy, empty }: { catalog: ShopCatalog; locale: Locale; copy: Dictionary["shop"]; empty: Dictionary["cart"] }) {
+  const { lines, setQuantity, remove } = useCart(catalog);
   const number = new Intl.NumberFormat(localeMeta[locale].intl);
 
   if (lines === null) return <p className="py-24 text-center text-muted">{copy.loading}</p>;
@@ -33,18 +35,18 @@ export function CartView({ locale, copy, empty }: { locale: Locale; copy: Dictio
       <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_22rem] lg:items-start">
         <ul className="divide-y divide-espresso/15 border-y border-espresso/15">
           {lines.map((line) => {
-            const product = findDemoProduct(line.productId)!;
+            const product = catalog[line.productId]!;
             const key = lineKey(line);
             const name = product.name[locale];
             return (
               <li key={key} className="flex gap-4 py-5">
                 <Link href={shopHref(locale, product.id)} className="shrink-0" aria-label={name}>
-                  <ProductArt shape={product.shape} color={line.color} className="aspect-[4/5] w-24 sm:w-28" />
+                  <ProductArt shape={product.shape} fill={colorOf(product, line.color)?.hex} className="aspect-[4/5] w-24 sm:w-28" />
                 </Link>
                 <div className="min-w-0 flex-1">
                   <Link href={shopHref(locale, product.id)} className="font-medium hover:underline">{name}</Link>
                   <p className="mt-1 text-sm text-stone-ink">
-                    {copy.color}: {demoColors[line.color].name[locale]} · {copy.model}: {product.models[line.model]![locale]} · {copy.size}:{" "}
+                    {copy.color}: {colorOf(product, line.color)?.name[locale]} · {copy.model}: {product.models[line.model]![locale]} · {copy.size}:{" "}
                     {line.size === "one" ? copy.oneSize : <bdi>{line.size}</bdi>}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -54,7 +56,7 @@ export function CartView({ locale, copy, empty }: { locale: Locale; copy: Dictio
                       <button type="button" aria-label={copy.increase} disabled={line.quantity >= MAX_LINE_QUANTITY} onClick={() => setQuantity(key, line.quantity + 1)} className="size-10 disabled:opacity-30">+</button>
                     </div>
                     <button type="button" onClick={() => remove(key)} className="min-h-10 text-sm underline underline-offset-4">{copy.remove}</button>
-                    <p className="ms-auto font-medium">{priceText(locale, lineTotal(product, line.quantity).amountMinor)}</p>
+                    <p className="ms-auto font-medium">{priceText(locale, product.priceMinor * line.quantity)}</p>
                   </div>
                 </div>
               </li>
@@ -64,7 +66,7 @@ export function CartView({ locale, copy, empty }: { locale: Locale; copy: Dictio
         <aside className="bg-sand p-6">
           <p className="flex items-center justify-between gap-4 text-lead font-medium">
             <span>{copy.subtotal}</span>
-            <span>{priceText(locale, cartSubtotal(lines).amountMinor)}</span>
+            <span>{priceText(locale, cartSubtotalAgainst(lines, cartCatalogOf(catalog)).amountMinor)}</span>
           </p>
           <p className="mt-3 text-sm text-stone-ink">{copy.shippingNote}</p>
           <ButtonLink href={`/${locale}/checkout`} className="mt-6 w-full justify-center">{copy.checkout}</ButtonLink>

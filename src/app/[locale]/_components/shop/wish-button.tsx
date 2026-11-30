@@ -2,10 +2,14 @@
 
 import { cn } from "@/shared/lib/cn";
 import { HeartIcon } from "../icons";
-import { useWishlist } from "./storage";
+import { useStoredWishlist } from "./stored-bag";
 
+/**
+ * Saves or unsaves one product. It only asks whether this id is saved, so it needs no catalogue and
+ * keeps every other saved id as it is, including ids no catalogue at hand knows.
+ */
 export function WishButton({ id, name, save, unsave, className }: { id: string; name: string; save: string; unsave: string; className?: string }) {
-  const { ids, toggle } = useWishlist();
+  const { ids, toggle } = useStoredWishlist();
   const saved = ids?.includes(id) ?? false;
   return (
     <button

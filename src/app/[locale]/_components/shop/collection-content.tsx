@@ -5,6 +5,7 @@ import { Container } from "@/shared/ui";
 import { CollectionProducts } from "../collection-products";
 import type { CollectionSlug } from "../categories";
 import { demoStoreEnabled } from "./demo-enabled";
+import { demoListing } from "./demo-views";
 import { Listing } from "./listing";
 
 /** Demo products in development and preview; the real catalogue in production (ADR-036). */
@@ -22,5 +23,6 @@ export async function CollectionContent(props: {
       </Container>
     );
   }
-  return <Listing key={props.slug} collection={props.slug} locale={props.locale} copy={props.dict.shop} />;
+  const { products, options } = demoListing(props.slug);
+  return <Listing key={props.slug} products={products} options={options} locale={props.locale} copy={props.dict.shop} />;
 }

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
 import { CheckoutView } from "../_components/shop/checkout-view";
 import { demoStoreEnabled } from "../_components/shop/demo-enabled";
+import { demoShopCatalog } from "../_components/shop/demo-views";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getDictionary()).checkout.title, robots: { index: false } };
@@ -15,7 +16,7 @@ async function Content() {
   await connection();
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
   if (!demoStoreEnabled()) notFound();
-  return <CheckoutView locale={locale} copy={dict.checkout} shop={dict.shop} empty={dict.cart} />;
+  return <CheckoutView catalog={demoShopCatalog()} locale={locale} copy={dict.checkout} shop={dict.shop} empty={dict.cart} />;
 }
 
 export default function CheckoutPage() {

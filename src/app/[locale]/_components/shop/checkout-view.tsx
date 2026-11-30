@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { useId, useState } from "react";
-import {
-  CHECKOUT_FIELDS, cartSubtotal, demoColors, findDemoProduct, lineKey, lineTotal, validateCheckout,
-  type CheckoutError, type CheckoutField, type CheckoutValues,
-} from "@/modules/commerce";
+import { cartSubtotalAgainst, lineKey } from "@/shared/cart/cart-lines";
+import { CHECKOUT_FIELDS, validateCheckout, type CheckoutError, type CheckoutField, type CheckoutValues } from "@/shared/checkout/checkout-form";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
 import { Button, ButtonLink, Container, Heading } from "@/shared/ui";
 import { priceText } from "./product-tile";
+import { cartCatalogOf, colorOf, type ShopCatalog } from "./shop-view";
 import { useCart } from "./storage";
 
 const empty = Object.fromEntries(CHECKOUT_FIELDS.map((f) => [f, ""])) as CheckoutValues;
@@ -30,17 +29,20 @@ const inputProps: Record<CheckoutField, { autoComplete: string; inputMode?: "tel
  * renders once the browser has read the bag, so it can never be submitted without JavaScript.
  */
 export function CheckoutView({
+  catalog,
   locale,
   copy,
   shop,
   empty: emptyCart,
 }: {
+  /** Every product the shop sells, built on the server (ADR-036). */
+  catalog: ShopCatalog;
   locale: Locale;
   copy: Dictionary["checkout"];
   shop: Dictionary["shop"];
   empty: Dictionary["cart"];
 }) {
-  const { lines } = useCart();
+  const { lines } = useCart(catalog);
   const [values, setValues] = useState<CheckoutValues>(empty);
   const [errors, setErrors] = useState<Partial<Record<CheckoutField, CheckoutError>>>({});
   const [done, setDone] = useState(false);
@@ -137,15 +139,15 @@ export function CheckoutView({
           <h2 id={`${id}-summary`} className="text-sm font-medium">{copy.summary}</h2>
           <ul className="mt-3 divide-y divide-espresso/15">
             {lines.map((line) => {
-              const product = findDemoProduct(line.productId)!;
+              const product = catalog[line.productId]!;
               return (
                 <li key={lineKey(line)} className="py-3 text-sm">
                   <p className="flex justify-between gap-3">
                     <span>{product.name[locale]} × {number.format(line.quantity)}</span>
-                    <span className="shrink-0">{priceText(locale, lineTotal(product, line.quantity).amountMinor)}</span>
+                    <span className="shrink-0">{priceText(locale, product.priceMinor * line.quantity)}</span>
                   </p>
                   <p className="mt-1 text-xs text-stone-ink">
-                    {demoColors[line.color].name[locale]} · {product.models[line.model]![locale]} · {line.size === "one" ? shop.oneSize : <bdi>{line.size}</bdi>}
+                    {colorOf(product, line.color)?.name[locale]} · {product.models[line.model]![locale]} · {line.size === "one" ? shop.oneSize : <bdi>{line.size}</bdi>}
                   </p>
                 </li>
               );
@@ -153,7 +155,7 @@ export function CheckoutView({
           </ul>
           <p className="mt-3 flex justify-between gap-4 border-t border-espresso/25 pt-4 font-medium">
             <span>{shop.subtotal}</span>
-            <span>{priceText(locale, cartSubtotal(lines).amountMinor)}</span>
+            <span>{priceText(locale, cartSubtotalAgainst(lines, cartCatalogOf(catalog)).amountMinor)}</span>
           </p>
           <p className="mt-2 text-xs text-stone-ink">{shop.shippingNote}</p>
           <Link href={`/${locale}/cart`} className="mt-4 inline-block text-sm underline underline-offset-4">{copy.editBag}</Link>
