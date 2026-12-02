@@ -1,0 +1,278 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+/**
+ * The Command Center (ADR-037).
+ *
+ * The first group needs no database: it proves the admin fails closed. The second signs in for
+ * real and runs only when the server has a prepared database and these are set:
+ *   E2E_OWNER_EMAIL, E2E_EDITOR_EMAIL (a catalog_editor), E2E_STAFF_PASSWORD (both accounts).
+ * Use a throwaway database. CI's e2e job has none, so it skips this group; the same rules are
+ * covered there by the integration tests of src/composition.
+ */
+const owner = process.env.E2E_OWNER_EMAIL;
+const editor = process.env.E2E_EDITOR_EMAIL;
+const password = process.env.E2E_STAFF_PASSWORD;
+const hasDatabase = Boolean(owner && editor && password);
+
+/** Request headers for a full page and for what the browser fetches when a link is followed. */
+const PAGE_AND_NAVIGATION: Record<string, string>[] = [{}, { RSC: "1" }];
+
+const copy = {
+  fa: { dir: "rtl", signIn: "ورود کارکنان", email: "ایمیل", password: "گذرواژه", submit: "ورود", overview: "نمای کلی", menu: "بخش‌های مرکز فرماندهی", products: "محصولات", unavailable: "مرکز فرماندهی در حال حاضر در دسترس نیست." },
+  en: { dir: "ltr", signIn: "Staff sign-in", email: "Email", password: "Password", submit: "Sign in", overview: "Overview", menu: "Command Center sections", products: "Products", unavailable: "The Command Center is not available right now." },
+} as const;
+
+async function signIn(page: Page, email: string, secret: string, locale: "fa" | "en" = "en") {
+  const text = copy[locale];
+  await page.goto(`/${locale}/admin/login`);
+  await page.getByLabel(text.email).fill(email);
+  await page.getByLabel(text.password).fill(secret);
+  // Enter submits: the form must not need a mouse.
+  await page.getByLabel(text.password).press("Enter");
+}
+
+/** The hidden fields that a browser without JavaScript sends with a form, read from the page as it was served. */
+async function formFields(page: Page, form: string): Promise<Record<string, string>> {
+  const fields = await page.locator(`${form} input[type="hidden"]`).evaluateAll((inputs) => (inputs as HTMLInputElement[]).map((input) => [input.name, input.value] as const));
+  expect(fields.length).toBeGreaterThan(1);
+  return Object.fromEntries(fields);
+}
+
+/** Presses Tab until the focus is on `target`, and checks that the focus can be seen there. */
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 25 && !(await target.evaluate((element) => element === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+  await expect(target).toBeFocused();
+  const outline = await target.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return style.outlineStyle === "none" ? 0 : parseFloat(style.outlineWidth);
+  });
+  expect(outline).toBeGreaterThan(0);
+}
+
+test.describe("admin without a database", () => {
+  for (const locale of ["fa", "en"] as const) {
+    test(`shows the ${locale} sign-in page without the store's header`, async ({ page }) => {
+      await page.goto(`/${locale}/admin/login`);
+      await expect(page.locator("html")).toHaveAttribute("dir", copy[locale].dir);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy[locale].signIn);
+      await expect(page.getByLabel(copy[locale].password)).toHaveAttribute("type", "password");
+      await expect(page.locator('a[href$="/cart"]')).toHaveCount(0);
+      await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+    });
+  }
+
+  test("sends the security headers on admin pages only", async ({ request }) => {
+    for (const path of ["/fa/admin", "/en/admin/login", "/en/admin/products"]) {
+      const headers = (await request.get(path)).headers();
+      expect(headers["content-security-policy"], path).toContain("frame-ancestors 'none'");
+      expect(headers["content-security-policy"], path).not.toContain("unsafe-eval");
+      expect(headers["x-frame-options"], path).toBe("DENY");
+      expect(headers["cache-control"], path).toContain("no-store");
+    }
+    expect((await request.get("/en/women")).headers()["content-security-policy"]).toBeUndefined();
+  });
+
+  test("shows no section when access cannot be checked", async ({ page }) => {
+    test.skip(hasDatabase, "this server can check access");
+    for (const path of ["/en/admin", "/en/admin/products", "/en/admin/audit"]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy.en.unavailable);
+      await expect(page.getByRole("navigation", { name: "Command Center sections" })).toHaveCount(0);
+      // Neither the visible title nor a link names a section, and the page offers to check again.
+      await expect(page).not.toHaveTitle(/Products|Activity log/);
+      await page.getByRole("link", { name: "Try again" }).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy.en.unavailable);
+    }
+  });
+
+  test("says that sign-in is unavailable, keeps the email and never the password", async ({ page }) => {
+    test.skip(hasDatabase, "this server can sign in");
+    await signIn(page, "staff@example.com", "not a real password");
+    const alert = page.locator("#login-message");
+    await expect(alert).toContainText("Sign-in is not available");
+    await expect(alert).toBeFocused();
+    await expect(page.getByLabel(copy.en.email)).toHaveValue("staff@example.com");
+    await expect(page.getByLabel(copy.en.password)).toHaveValue("");
+    expect(await page.context().cookies()).not.toContainEqual(expect.objectContaining({ name: "session" }));
+  });
+});
+
+test.describe("admin with a prepared database", () => {
+  test.skip(!hasDatabase, "needs E2E_OWNER_EMAIL, E2E_EDITOR_EMAIL and E2E_STAFF_PASSWORD");
+  // One account's failures share one counter, so these run one after another.
+  test.describe.configure({ mode: "serial" });
+
+  test("sends an anonymous visitor to the sign-in page", async ({ page }) => {
+    for (const path of ["/en/admin", "/en/admin/products"]) {
+      await page.goto(path);
+      await expect(page).toHaveURL(/\/en\/admin\/login$/);
+    }
+  });
+
+  for (const locale of ["fa", "en"] as const) {
+    test(`signs the owner in and out in ${locale}`, async ({ page, context }) => {
+      await signIn(page, owner!, password!, locale);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy[locale].overview);
+      await expect(page.locator("nav li").filter({ has: page.locator(`a[href^="/${locale}/admin/"]`) })).toHaveCount(5);
+
+      const session = (await context.cookies()).find((cookie) => cookie.name === "session")!;
+      expect(session).toMatchObject({ httpOnly: true, sameSite: "Lax", path: "/" });
+      await page.goto(`/${locale}/admin/login`);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
+
+      await page.locator("header form button").click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin/login$`));
+      expect((await context.cookies()).some((cookie) => cookie.name === "session")).toBe(false);
+
+      // Signing out ends the session on the server: putting the old cookie back does not help.
+      await context.addCookies([session]);
+      await page.goto(`/${locale}/admin`);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin/login$`));
+    });
+  }
+
+  test("shows an editor only their sections, and refuses the others by address", async ({ page }) => {
+    await signIn(page, editor!, password!);
+    const menu = page.getByRole("navigation", { name: "Command Center sections" });
+    await expect(menu.getByRole("link")).toHaveText(["Overview", "Products", "Images and media"]);
+    // Each section has its own title, so a screen reader announces the move.
+    for (const name of ["Products", "Images and media"]) {
+      await menu.getByRole("link", { name }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+      // Next.js keeps the previous section mounted but hidden, so look inside the visible one.
+      await expect(page.getByRole("region", { name })).toContainText("This section has not been built yet.");
+      await expect(menu.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
+      await expect(page).toHaveTitle(`${name} — Command Center`);
+    }
+
+    for (const path of ["staff", "audit", "taxonomy"]) {
+      await page.goto(`/en/admin/${path}`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("You do not have access to this section.");
+      await expect(page).toHaveTitle("Command Center");
+    }
+    await page.goto("/en/admin/nothing-here");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("This section does not exist.");
+    await expect(page).toHaveTitle("Command Center");
+  });
+
+  test("sends nothing about a section the visitor may not open, in HTML or in client navigation data", async ({ page, request }) => {
+    const hidden = /Activity log|Staff and roles|Categories and attributes/;
+    for (const path of ["/en/admin", "/en/admin/audit", "/en/admin/products"]) {
+      for (const headers of PAGE_AND_NAVIGATION) {
+        const body = await (await request.get(path, { headers })).text();
+        expect(body, path).not.toMatch(hidden);
+        expect(body, path).not.toContain("Images and media");
+        expect(body, path).not.toContain(owner!);
+      }
+    }
+    await signIn(page, editor!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    for (const path of ["/en/admin", "/en/admin/audit", "/en/admin/products"]) {
+      for (const headers of PAGE_AND_NAVIGATION) {
+        const body = await (await page.context().request.get(path, { headers })).text();
+        // The page for this person did arrive, so the next check is not about an empty answer.
+        expect(body, path).toContain("Images and media");
+        expect(body, path).not.toMatch(hidden);
+      }
+    }
+  });
+
+  test("refuses both forms when another site sends them, even with a matching Origin", async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    const headers = (site: string) => ({ origin: new URL(baseURL!).origin, "sec-fetch-site": site });
+    const sessions = async () => (await context.cookies()).filter((cookie) => cookie.name === "session").length;
+
+    await page.goto("/en/admin/login");
+    const login = { ...(await formFields(page, "form:has(#login-password)")), email: owner!, password: password! };
+    const refused = await context.request.post("/en/admin/login", { multipart: login, headers: headers("cross-site"), maxRedirects: 0 });
+    expect(await refused.text()).toContain("This request could not be verified.");
+    expect(await sessions()).toBe(0);
+    // The same request from the site itself works, so only its origin was the reason.
+    expect((await context.request.post("/en/admin/login", { multipart: login, headers: headers("same-origin"), maxRedirects: 0 })).status()).toBe(303);
+    expect(await sessions()).toBe(1);
+
+    await page.goto("/en/admin");
+    // Without JavaScript the streamed panel is in the page but not put in place, so this is its only form.
+    const signOut = await formFields(page, "form");
+    const kept = await context.request.post("/en/admin", { multipart: signOut, headers: headers("cross-site"), maxRedirects: 0 });
+    expect(await kept.text()).toContain("Sign-out did not work. You are still signed in.");
+    expect(await sessions()).toBe(1);
+    expect((await context.request.post("/en/admin", { multipart: signOut, headers: headers("same-origin"), maxRedirects: 0 })).status()).toBe(303);
+    expect(await sessions()).toBe(0);
+    await context.close();
+  });
+
+  for (const locale of ["fa", "en"] as const) {
+    test(`can be used with the keyboard alone in ${locale}`, async ({ page }) => {
+      const text = copy[locale];
+      await signIn(page, editor!, password!, locale);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(text.overview);
+
+      await page.keyboard.press("Tab");
+      const skip = page.locator('a[href="#main"]:visible');
+      await expect(skip).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("main:visible")).toBeFocused();
+
+      await page.reload();
+      const menu = page.getByRole("navigation", { name: text.menu });
+      await expect(menu).toBeVisible();
+      await tabTo(page, menu.getByRole("link", { name: text.products }));
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin/products$`));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(text.products);
+
+      await page.reload();
+      await expect(menu).toBeVisible();
+      await tabTo(page, page.locator("header form button:visible"));
+      await page.keyboard.press("Space");
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin/login$`));
+    });
+  }
+
+  test("refuses a wrong password with the same message as an unknown account", async ({ page }) => {
+    for (const email of [editor!, "nobody@example.com"]) {
+      await signIn(page, email, "definitely the wrong one");
+      await expect(page.locator("#login-message")).toHaveText("The email or password is not correct.");
+      await expect(page.getByLabel(copy.en.email)).toHaveValue(email);
+      await expect(page).toHaveURL(/\/en\/admin\/login$/);
+    }
+  });
+
+  // With Cache Components, Next.js keeps the pages of one root layout mounted but hidden after a
+  // client navigation. Signing in and out must therefore be full page loads.
+  test("leaves no password in the page after signing in, and nothing of the admin after signing out", async ({ page }) => {
+    await signIn(page, owner!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    await expect(page.getByRole("heading", { name: copy.en.overview })).toBeVisible();
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Activity log" }).first().click();
+    await expect(page).toHaveURL(/\/en\/admin\/audit$/);
+    await page.locator("header form button:visible").click();
+    await expect(page).toHaveURL(/\/en\/admin\/login$/);
+    await expect(page.getByRole("heading", { name: copy.en.signIn })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("Activity log");
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/en\/admin\/login$/);
+    await expect(page.locator("body")).not.toContainText("Activity log");
+  });
+
+  test("accepts a sign-in without JavaScript, then says that the panel needs it", async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await signIn(page, owner!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    expect((await context.cookies()).some((cookie) => cookie.name === "session")).toBe(true);
+    // Playwright's text locators skip <noscript>, even when the browser shows it.
+    await expect(page.locator("noscript p")).toBeVisible();
+    expect(await page.locator("main").first().innerText()).toContain("The Command Center needs JavaScript.");
+    await context.close();
+  });
+});

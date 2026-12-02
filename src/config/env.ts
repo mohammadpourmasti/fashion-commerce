@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { OperatorError } from "@/shared/lib/operator-error";
+
 import { APP_ENVS, assertEnvironment, PREVIEW_ENV_PREFIX, type AppEnv } from "./app-env";
 
 /**
@@ -65,7 +67,8 @@ function formatIssues(error: z.ZodError): string {
 function parse<T extends z.ZodType>(schema: T, input: unknown, label: string): z.infer<T> {
   const result = schema.safeParse(input);
   if (!result.success) {
-    throw new Error(`Invalid ${label} environment variables:\n${formatIssues(result.error)}`);
+    // Zod names the variable and the rule, never the value.
+    throw new OperatorError(`Invalid ${label} environment variables:\n${formatIssues(result.error)}`);
   }
   return result.data;
 }

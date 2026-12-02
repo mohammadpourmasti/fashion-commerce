@@ -10,6 +10,8 @@
  * Messages never contain secret values.
  */
 
+import { OperatorError } from "@/shared/lib/operator-error";
+
 export const APP_ENVS = ["development", "preview", "production"] as const;
 export type AppEnv = (typeof APP_ENVS)[number];
 
@@ -99,7 +101,7 @@ export function environmentIssues(input: EnvironmentInput): string[] {
   return issues;
 }
 
-export class EnvironmentSeparationError extends Error {
+export class EnvironmentSeparationError extends OperatorError {
   readonly issues: readonly string[];
   constructor(issues: readonly string[]) {
     super(`Environment separation check failed:\n${issues.map((i) => `  - ${i}`).join("\n")}`);

@@ -2,13 +2,14 @@ import type { Pool } from "pg";
 
 import { getServerEnv } from "@/config/env";
 import { createDatabase, getPool } from "@/shared/db/client";
-import type { Authorizer } from "@/shared/kernel/authorization";
+import type { AuthorizationCatalog, Authorizer } from "@/shared/kernel/authorization";
+import { OperatorError } from "@/shared/lib/operator-error";
 
-import { identityCatalog } from "../domain/catalog";
 import { resolveCookiePolicy } from "../domain/cookie";
 import { deriveKeys } from "../domain/keys";
 import { createPasswordHasher, DEFAULT_SCRYPT_PARAMS, type PasswordHasher, type ScryptParams } from "../domain/password";
 
+import { createAuditTrail } from "./audit-trail";
 import { createAuthorizer } from "./authorizer";
 import { syncAuthorizationCatalog } from "./catalog-sync";
 import { createContextFactory } from "./context";
@@ -38,11 +39,20 @@ export function createIdentity(options: IdentityOptions) {
   return {
     cookiePolicy: cookie,
     authorizer,
-    login: createLogin({ pool: options.pool, keys, hasher, now }),
+    login: createLogin({ pool: options.pool, keys, cookie, hasher, now }),
     authenticate: contexts.authenticate,
     logout: contexts.logout,
+    endPresentedSession: contexts.endPresentedSession,
+    sessionCookie: contexts.sessionCookie,
+    /** Identity's implementation of the kernel's audit port, for the composition root to pass on. */
+    audit: createAuditTrail({ keys, now }),
     users: createUserService({ pool: options.pool, hasher, now }),
-    syncCatalog: (catalog = identityCatalog) => syncAuthorizationCatalog(options.pool, catalog),
+    /**
+     * Always pass the application's merged catalog. There is no default on purpose: a sync sets
+     * each role's permissions exactly, so a partial catalog would take the other modules'
+     * permissions away from the owner role (ADR-037).
+     */
+    syncCatalog: (catalog: AuthorizationCatalog) => syncAuthorizationCatalog(options.pool, catalog, now),
     /** Housekeeping, safe to run from a scheduled job. */
     async purge(): Promise<{ throttle: number; sessions: number }> {
       const db = createDatabase(options.pool);
@@ -60,7 +70,7 @@ const globalForIdentity = globalThis as typeof globalThis & { __fashionCommerceI
 export function getIdentity(): Identity {
   if (!globalForIdentity.__fashionCommerceIdentity) {
     const env = getServerEnv();
-    if (!env.AUTH_SECRET) throw new Error("AUTH_SECRET is required for authentication");
+    if (!env.AUTH_SECRET) throw new OperatorError("AUTH_SECRET is required for authentication");
     globalForIdentity.__fashionCommerceIdentity = createIdentity({
       pool: getPool(),
       authSecret: env.AUTH_SECRET,

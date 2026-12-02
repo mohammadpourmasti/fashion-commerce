@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 
+import { createDatabase } from "@/shared/db/client";
 import { runInTransaction } from "@/shared/db/transaction";
 import { GLOBAL_SCOPE, type Actor, type RequestContext } from "@/shared/kernel/authorization";
 
@@ -92,6 +93,17 @@ export function createUserService({ pool, hasher, now }: UserServiceDeps) {
       });
     },
 
+    /** The signed-in user's own name and email; null for any other actor. Needs no permission. */
+    async getSelf(ctx: RequestContext): Promise<{ email: string; displayName: string | null } | null> {
+      if (ctx.actor.kind !== "user") return null;
+      const [row] = await createDatabase(pool)
+        .select({ email: users.email, displayName: users.displayName })
+        .from(users)
+        .where(and(eq(users.id, ctx.actor.userId), eq(users.status, "active")))
+        .limit(1);
+      return row ?? null;
+    },
+
     async createUser(ctx: RequestContext, input: { email: string; password: string; displayName?: string }): Promise<Result<{ userId: string }>> {
       await ctx.authorize(IDENTITY_PERMISSIONS.usersManage, GLOBAL_SCOPE);
       const prepared = await prepare(input.email, input.password);
@@ -112,7 +124,13 @@ export function createUserService({ pool, hasher, now }: UserServiceDeps) {
         const [user] = await tx.db.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).limit(1);
         if (!role || !user) return { ok: false, error: { code: "not_found" } } as const;
         const at = now();
-        await tx.db.insert(userRoles).values({ userId: user.id, roleId: role.id, grantedAt: at, grantedBy: ctx.actor.kind === "user" ? ctx.actor.userId : null }).onConflictDoNothing();
+        const added = await tx.db
+          .insert(userRoles)
+          .values({ userId: user.id, roleId: role.id, grantedAt: at, grantedBy: ctx.actor.kind === "user" ? ctx.actor.userId : null })
+          .onConflictDoNothing()
+          .returning({ r: userRoles.roleId });
+        // Already assigned: nothing changed, so there is nothing to record.
+        if (added.length === 0) return { ok: true } as const;
         await recordAudit(tx.db, { type: "identity.role.assign", actor: actorAudit(ctx.actor), subject: { type: "user", id: user.id }, outcome: "success", requestId: ctx.requestId, metadata: { role: input.roleKey }, occurredAt: at });
         return { ok: true } as const;
       });

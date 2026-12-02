@@ -13,9 +13,11 @@ type Props = {
   tone?: "light" | "dark";
   /** Short codes ("EN | FA") for the header; the accessible name stays the language's own name. */
   compact?: boolean;
+  /** At least 44px per link, with the Persian font for the Persian name on a Latin page. Off in the store. */
+  touch?: boolean;
 };
 
-function Links({ current, label, tone = "light", compact, pathname }: Props & { pathname: string }) {
+function Links({ current, label, tone = "light", compact, touch, pathname }: Props & { pathname: string }) {
   return (
     <nav aria-label={label}>
       <ul dir={compact ? "ltr" : undefined} className={cn("flex items-center text-sm", compact ? "divide-x divide-espresso/25 text-xs" : "gap-4")}>
@@ -34,6 +36,7 @@ function Links({ current, label, tone = "light", compact, pathname }: Props & { 
                 aria-current={active ? "true" : undefined}
                 className={cn(
                   "link-underline py-1",
+                  touch && "inline-flex min-h-11 min-w-11 items-center justify-center [&:lang(fa)]:font-(family-name:--font-persian)",
                   tone === "dark"
                     ? active
                       ? "text-ivory"

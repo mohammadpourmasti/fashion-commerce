@@ -32,7 +32,7 @@ Browser ──► proxy.ts (preview gate, locale negotiation)
 | Language | TypeScript 5.9, strict |
 | Validation | Zod 4 |
 | Database | PostgreSQL + Drizzle ORM |
-| Auth | Session-based auth + RBAC in `identity` *(phase 2B: service layer; HTTP routes and UI later)* |
+| Auth | Session-based auth + RBAC in `identity`; staff sign in to the Command Center (ADR-037), customer accounts come later |
 | Media | S3-compatible object storage *(phase 4)* |
 | Testing | Vitest (unit) + Playwright (e2e) |
 | Deploy | Docker image (Next.js standalone output), Node runtime |
@@ -42,10 +42,14 @@ Browser ──► proxy.ts (preview gate, locale negotiation)
 ```
 src/
   app/                    Routes only. Thin: parse input, call modules, render.
-    [locale]/             Root layout (lang/dir), localized pages, error + not-found
+    [locale]/             Store: root layout (lang/dir), localized pages, error + not-found
+    (admin)/[locale]/admin/  Command Center: its own root layouts for the panel and for sign-in
     global-error.tsx      Bilingual fallback when the root layout fails
     global-not-found.tsx  Bilingual 404 for URLs matching no route
+  composition/            Composition root: joins modules through their public APIs (merged
+                          permissions, staff sessions, admin sections); no business rules
   config/env.ts           Zod-validated environment (public + server)
+  config/security-headers.ts  Response headers of the admin
   instrumentation.ts      Validates server env at boot
   proxy.ts                Preview gate (APP_ENV=preview), locale redirect + NEXT_LOCALE cookie
   modules/                Business modules (see below)
@@ -54,7 +58,7 @@ src/
     i18n/                 Locale config, dictionaries, server helpers
     db/                   Pool, transaction helper, migration runner, test helpers
     events/               Transactional outbox, dispatcher, handled_events
-    kernel/               Cross-module contracts (ModuleDescriptor)
+    kernel/               Cross-module contracts (ModuleDescriptor, authorization, audit)
     lib/                  Tiny framework-free utilities
     money/                Money in integer minor units, formatting
     ui/                   Design-system primitives and fonts
@@ -134,7 +138,7 @@ modules/<name>/
 
 ## Identity and authorization
 
-Business modules depend only on the kernel contracts in `src/shared/kernel/authorization.ts`. A `RequestContext` carries the actor and `authorize()`; identity implements the `Authorizer` port and the composition root passes it in. See ADR-016, ADR-022 and ADR-023.
+Business modules depend only on the kernel contracts in `src/shared/kernel/authorization.ts`. A `RequestContext` carries the actor and `authorize()`; identity implements the `Authorizer` port and the composition root passes it in. The audit log works the same way: modules record through the kernel's `AuditTrail` in the transaction that makes the change. `src/composition/authorization.ts` merges every module's permissions and is the only catalog that may be synchronised. See ADR-016, ADR-022, ADR-023 and ADR-037.
 
 ## Catalog data
 
@@ -145,7 +149,8 @@ Catalog tables (ADR-018, ADR-024, ADR-025) hold structure only — no prices or 
 - Secrets only via validated server env; `NEXT_PUBLIC_*` never holds secrets.
 - RBAC enforced in module application services, not only in UI or proxy.
 - Server Actions and Route Handlers validate all input with Zod.
-- `poweredByHeader` disabled; CSP and security headers are added with the first authenticated HTTP routes.
+- `poweredByHeader` disabled. Admin pages send a CSP and other security headers; the CSP has no nonce yet (ADR-037). The store sends none yet.
+- Every Server Action checks the request's origin (`checkCsrf`); every admin page and action checks access itself.
 - No payment card data touches our servers; hosted/redirect gateways only.
 
 ## Rendering

@@ -4,10 +4,13 @@ import {
   assertSecureSiteUrl,
   buildClearCookie,
   buildSessionCookie,
+  clearCookieWrite,
   InsecureSiteUrlError,
   isLoopbackHost,
   readSessionCookie,
   resolveCookiePolicy,
+  sessionCookieWrite,
+  type SessionCookieWrite,
 } from "./cookie";
 
 const NOW = new Date("2026-01-01T00:00:00Z");
@@ -88,6 +91,34 @@ describe("buildSessionCookie", () => {
     expect(cookie).toMatch(/Max-Age=0/);
     expect(cookie).toMatch(/Secure/);
     expect(cookie).toMatch(/Path=\//);
+  });
+});
+
+describe("cookie writes as data", () => {
+  /** The header a framework produces from the data, in the builders' attribute order. */
+  const toHeader = ({ name, value, options }: SessionCookieWrite) =>
+    [
+      `${name}=${value}`,
+      `Path=${options.path}`,
+      ...(options.httpOnly ? ["HttpOnly"] : []),
+      ...(options.sameSite === "lax" ? ["SameSite=Lax"] : []),
+      `Max-Age=${options.maxAge}`,
+      `Expires=${options.expires.toUTCString()}`,
+      ...(options.secure ? ["Secure"] : []),
+    ].join("; ");
+
+  it.each([
+    { name: "__Host-session", secure: true },
+    { name: "session", secure: false },
+  ])("describe the same cookies as the header builders ($name)", (policy) => {
+    expect(toHeader(sessionCookieWrite(policy, TOKEN, LATER, NOW))).toBe(buildSessionCookie(policy, TOKEN, LATER, NOW));
+    expect(toHeader(sessionCookieWrite(policy, TOKEN, NOW, LATER))).toBe(buildSessionCookie(policy, TOKEN, NOW, LATER));
+    expect(toHeader(clearCookieWrite(policy))).toBe(buildClearCookie(policy));
+    expect(sessionCookieWrite(policy, TOKEN, LATER, NOW).options).not.toHaveProperty("domain");
+  });
+
+  it("refuse a __Host- cookie that is not Secure", () => {
+    expect(() => sessionCookieWrite({ name: "__Host-session", secure: false }, TOKEN, LATER, NOW)).toThrow(/Secure/);
   });
 });
 

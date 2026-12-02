@@ -1,6 +1,8 @@
 /** Errors and PostgreSQL error-code helpers shared by the data layer. */
 
-export class DatabaseNotConfiguredError extends Error {
+import { OperatorError } from "@/shared/lib/operator-error";
+
+export class DatabaseNotConfiguredError extends OperatorError {
   constructor(variable = "DATABASE_URL") {
     super(`${variable} is not set. Start the dev database with \`docker compose up -d\` and copy .env.example to .env.local.`);
     this.name = "DatabaseNotConfiguredError";

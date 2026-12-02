@@ -32,6 +32,8 @@ npm run dev                    # http://localhost:3000 → redirects to /fa or /
 | `npm run db:check` | Static migration policy check (no database needed) |
 | `npm run db:status` / `db:migrate` / `db:migrate:down` | Migration CLI (needs `MIGRATION_DATABASE_URL` or `DATABASE_URL`) |
 | `npm run db:generate` | `drizzle-kit` drafts SQL into git-ignored `drizzle/_generated/` for review |
+| `npm run identity:create-admin` | Create the first owner (interactive) and synchronise permissions and roles; see "Identity & access" |
+| `npm run identity:sync` | Make the database's permissions and system roles match the code; run after a deployment that changes them |
 | `npm run test:e2e` | Playwright end-to-end tests against the production build (run `npm run build` first) |
 | `npm run check:demo-leak` | Scans the browser-reachable files of the last build (`.next/static` and the prerendered `.next/server/app` output) for sample-catalogue data (ADR-036); pass a URL (`npx tsx scripts/check-demo-leak.ts http://localhost:3100`) to also check a running `next start` of that build |
 | `npm run check` | lint + typecheck + unit tests + `db:check` + build + `check:demo-leak` — run before every commit |
@@ -175,7 +177,17 @@ by our own runner, not by `drizzle-kit` (which only drafts SQL).
 - Create the first owner (after `npm run db:migrate`): `npm run identity:create-admin`. It prompts for the email and the password (hidden); it never takes a password from arguments or environment variables. It also synchronises the role and permission catalog.
 - `AUTH_SECRET` (at least 32 random characters) is required to build the identity service. Changing it invalidates every session.
 - Other modules declare permissions in their own catalog and check them with `ctx.authorize("module:action", scope)`; they never import `@/modules/identity`.
-- Run `syncCatalog()` at deploy time after adding permissions or roles.
+- A module that declares permissions must be merged in `src/composition/authorization.ts` (a test checks it). Run `npm run identity:sync` at deploy time after adding permissions or roles. Never synchronise one module's catalog alone: a sync sets each role's permissions exactly, so it would strip the others from the owner (ADR-037). Every permission a sync adds to or removes from a role is audited.
+- Never log a database error or its message: Drizzle's message contains the SQL and every parameter. Use `describeError` (`@/shared/db/describe-error`), and throw `OperatorError` (`@/shared/lib/operator-error`) only for fixed messages that contain no data.
+- To audit a sensitive change, take an `AuditTrail` (`@/shared/kernel/audit`) from the composition root and record with the same `tx` that makes the change.
+
+### The Command Center (`/{locale}/admin`)
+
+- It needs `DATABASE_URL` (with migrations 0001 to 0003 applied), `AUTH_SECRET` and an owner account. Without them, sign-in says it is unavailable and the panel shows nothing.
+- Open it at the address in `NEXT_PUBLIC_SITE_URL`: that address decides the cookie's name and flags and is the only origin the CSRF check accepts from browsers that do not send `Sec-Fetch-Site`.
+- Every page must call `requireStaff()` itself, and each section needs an entry in `src/composition/admin-sections.ts`. Hiding a link is not access control: the module service authorizes again.
+- Every Server Action must check the request's origin and authorize, as in `src/composition/staff-session.ts`. Renders must pass `rotate: false` to `authenticate`; only Server Actions may rotate a session or write cookies.
+- Keep the panel and the sign-in page under separate root layouts (`(panel)` and `(sign-in)`), and never use `"use cache"` for signed-in data (ADR-037).
 
 ## Catalog schema
 
@@ -245,6 +257,12 @@ throwaway local-PostgreSQL development URL.
   not break tests.
 - `PLAYWRIGHT_CHANNEL=chrome` uses an installed Chrome instead of the bundled
   Chromium; `E2E_PORT` changes the port.
+- `e2e/admin.spec.ts` signs in for real only when `E2E_OWNER_EMAIL`,
+  `E2E_EDITOR_EMAIL` (a `catalog_editor`) and `E2E_STAFF_PASSWORD` (the password
+  of both) are set, together with `DATABASE_URL` and `AUTH_SECRET` for the
+  server. Use a throwaway database with throwaway accounts, never real ones:
+  traces of failed tests can contain the password. Without these variables the
+  group is skipped and the fail-closed tests run instead.
 - The two localized-404 tests are `test.fixme`: `app/[locale]/not-found.tsx`
   renders only when a route under `[locale]` calls `notFound()`, which nothing
   does yet. Unknown URLs currently show the global bilingual 404 (tested).

@@ -34,7 +34,7 @@ beforeEach(async () => {
   // Everything the application does in these tests runs as the least-privilege role.
   appPool = createPool(db.url, { max: 8, options: `-c role=${db.appRole}` });
   identity = createIdentity({ pool: appPool, authSecret: SECRET, siteUrl: SITE, scrypt: FAST_SCRYPT, now: () => clock });
-  await identity.syncCatalog();
+  await identity.syncCatalog(identityCatalog);
 });
 
 afterEach(async () => {
@@ -154,8 +154,8 @@ describe("migration 0002_identity", () => {
   });
 
   it("catalog sync is idempotent and gives the owner every permission", async () => {
-    await identity.syncCatalog();
-    await identity.syncCatalog();
+    await identity.syncCatalog(identityCatalog);
+    await identity.syncCatalog(identityCatalog);
     expect(await count("SELECT count(*) AS n FROM roles")).toBe(identityCatalog.roles.length);
     expect(
       await count("SELECT count(*) AS n FROM role_permissions rp JOIN roles r ON r.id = rp.role_id WHERE r.key = 'owner'"),

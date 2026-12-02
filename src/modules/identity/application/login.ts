@@ -3,12 +3,14 @@ import type { Pool } from "pg";
 
 import { runInTransaction } from "@/shared/db/transaction";
 
+import { readSessionCookie, type CookiePolicy } from "../domain/cookie";
 import { normalizeEmail } from "../domain/email";
 import { hmacHex, type IdentityKeys } from "../domain/keys";
 import type { PasswordHasher } from "../domain/password";
 import { credentials, users } from "../infrastructure/schema";
 
 import { recordAudit } from "./audit";
+import { endSession, findSessionId } from "./end-session";
 import { issueSession } from "./sessions";
 import { beginAttempt, recordSuccess } from "./throttle";
 
@@ -18,6 +20,11 @@ export interface LoginInput {
   readonly ip: string | null;
   readonly userAgent?: string | null;
   readonly requestId?: string | null;
+  /**
+   * The browser's Cookie header, if any. A successful login ends the session it holds in the same
+   * transaction that issues the new one, so neither can happen without the other.
+   */
+  readonly cookieHeader?: string | null;
 }
 
 export type LoginResult =
@@ -28,6 +35,7 @@ export type LoginResult =
 export interface LoginDeps {
   readonly pool: Pool;
   readonly keys: IdentityKeys;
+  readonly cookie: CookiePolicy;
   readonly hasher: PasswordHasher;
   readonly now: () => Date;
 }
@@ -42,7 +50,7 @@ export function ipHashOf(keys: IdentityKeys, ip: string | null): string {
  * Email + password login. Every failure looks the same to the caller (`invalid_credentials`),
  * work is done for unknown accounts too, and attempts are throttled and audited.
  */
-export function createLogin({ pool, keys, hasher, now }: LoginDeps) {
+export function createLogin({ pool, keys, cookie, hasher, now }: LoginDeps) {
   return async function login(input: LoginInput): Promise<LoginResult> {
     const normalized = normalizeEmail(input.email);
     // Throttle on something even for malformed input, without storing it raw.
@@ -101,6 +109,8 @@ export function createLogin({ pool, keys, hasher, now }: LoginDeps) {
       }
       const [stillActive] = await tx.db.select({ s: users.status }).from(users).where(eq(users.id, row.id)).limit(1);
       if (stillActive?.s !== "active") return { ok: false, reason: "invalid_credentials" } as const;
+      const previous = await findSessionId(tx.db, keys, readSessionCookie(input.cookieHeader ?? null, cookie));
+      if (previous) await endSession(tx.db, { sessionId: previous, now: at, ipHash, requestId: input.requestId ?? null });
       const session = await issueSession(tx.db, keys, { userId: row.id, now: at, userAgent: input.userAgent ?? null, ipHash });
       await recordAudit(tx.db, {
         type: "auth.login",

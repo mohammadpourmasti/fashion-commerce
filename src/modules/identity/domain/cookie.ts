@@ -9,10 +9,12 @@
  * Secure cookies on localhost is deliberately not relied on: loopback HTTP uses the plain name.
  */
 
+import { OperatorError } from "@/shared/lib/operator-error";
+
 export const SECURE_COOKIE_NAME = "__Host-session";
 export const LOOPBACK_COOKIE_NAME = "session";
 
-export class InsecureSiteUrlError extends Error {
+export class InsecureSiteUrlError extends OperatorError {
   constructor(siteUrl: string) {
     super(
       `NEXT_PUBLIC_SITE_URL must use https:// in production (got "${new URL(siteUrl).origin}"). ` +
@@ -43,6 +45,44 @@ export function resolveCookiePolicy(siteUrl: string): CookiePolicy {
 /** Startup check: in production the site URL must be https, or http on loopback (local smoke tests). */
 export function assertSecureSiteUrl(siteUrl: string, nodeEnv: string | undefined): void {
   if (nodeEnv === "production") resolveCookiePolicy(siteUrl);
+}
+
+/**
+ * The session cookie as data, for frameworks that write cookies through an API instead of a
+ * header. A unit test holds it to the same attributes as the header builders below.
+ */
+export interface SessionCookieWrite {
+  readonly name: string;
+  readonly value: string;
+  /** There is deliberately no `domain`. */
+  readonly options: {
+    readonly path: "/";
+    readonly httpOnly: true;
+    readonly sameSite: "lax";
+    readonly secure: boolean;
+    readonly maxAge: number;
+    readonly expires: Date;
+  };
+}
+
+export function sessionCookieWrite(policy: CookiePolicy, token: string, expiresAt: Date, now: Date): SessionCookieWrite {
+  if (policy.name.startsWith("__Host-") && !policy.secure) {
+    throw new Error("A __Host- cookie must be Secure");
+  }
+  const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - now.getTime()) / 1000));
+  return {
+    name: policy.name,
+    value: token,
+    options: { path: "/", httpOnly: true, sameSite: "lax", secure: policy.secure, maxAge, expires: expiresAt },
+  };
+}
+
+export function clearCookieWrite(policy: CookiePolicy): SessionCookieWrite {
+  return {
+    name: policy.name,
+    value: "",
+    options: { path: "/", httpOnly: true, sameSite: "lax", secure: policy.secure, maxAge: 0, expires: new Date(0) },
+  };
 }
 
 export function buildSessionCookie(policy: CookiePolicy, token: string, expiresAt: Date, now: Date): string {

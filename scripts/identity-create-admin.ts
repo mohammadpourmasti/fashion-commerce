@@ -8,6 +8,9 @@
  */
 import { createInterface } from "node:readline";
 
+import { describeError } from "../src/shared/db/describe-error";
+import { OperatorError } from "../src/shared/lib/operator-error";
+
 import { loadLocalEnv } from "./db-env";
 
 loadLocalEnv();
@@ -28,7 +31,7 @@ function readHidden(prompt: string): Promise<string> {
     stdin.setEncoding("utf8");
     const onData = (chunk: string) => {
       for (const ch of chunk) {
-        if (ch === "\u0003") { stdin.setRawMode(false); reject(new Error("Cancelled")); return; }
+        if (ch === "\u0003") { stdin.setRawMode(false); reject(new OperatorError("Cancelled")); return; }
         if (ch === "\r" || ch === "\n") {
           stdin.setRawMode(false); stdin.pause(); stdin.off("data", onData);
           process.stdout.write("\n");
@@ -49,29 +52,30 @@ function ask(prompt: string): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const [{ getPool, closePool }, { createPasswordHasher, DEFAULT_SCRYPT_PARAMS }, { createUserService }, { syncAuthorizationCatalog }, { identityCatalog }] =
+  const [{ getPool, closePool }, { createPasswordHasher, DEFAULT_SCRYPT_PARAMS }, { createUserService }, { syncAuthorizationCatalog }, { applicationAuthorization }] =
     await Promise.all([
       import("../src/shared/db/client"),
       import("../src/modules/identity/domain/password"),
       import("../src/modules/identity/application/users"),
       import("../src/modules/identity/application/catalog-sync"),
-      import("../src/modules/identity/domain/catalog"),
+      import("../src/composition/authorization"),
     ]);
   const emailArg = process.argv.find((a) => a.startsWith("--email="))?.slice("--email=".length);
   const email = (emailArg ?? (await ask("Owner email: "))).trim();
   const password = await readHidden("Password (not shown): ");
   if (process.stdin.isTTY) {
     const again = await readHidden("Repeat password: ");
-    if (again !== password) throw new Error("Passwords do not match.");
+    if (again !== password) throw new OperatorError("Passwords do not match.");
   }
   const pool = getPool();
   try {
-    await syncAuthorizationCatalog(pool, identityCatalog);
+    // Always the application's whole catalog: a partial one would strip permissions from the owner role (ADR-037).
+    await syncAuthorizationCatalog(pool, applicationAuthorization);
     const users = createUserService({ pool, hasher: createPasswordHasher(DEFAULT_SCRYPT_PARAMS), now: () => new Date() });
     const result = await users.bootstrapOwner({ email, password });
     if (!result.ok) {
       const detail = result.error.code === "weak_password" ? ` (${result.error.issues.join(", ")})` : "";
-      throw new Error(`Could not create the owner: ${result.error.code}${detail}`);
+      throw new OperatorError(`Could not create the owner: ${result.error.code}${detail}`);
     }
     console.log(`Owner created: ${result.userId}`);
   } finally {
@@ -80,6 +84,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : "Failed");
+  // Never a raw message: a database error contains the query and its parameters.
+  console.error(`Failed: ${describeError(error)}`);
   process.exitCode = 1;
 });

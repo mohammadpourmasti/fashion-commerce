@@ -59,6 +59,11 @@ export async function issueSession(
   return { token, sessionId: row.id, expiresAt };
 }
 
+/** Within both limits: the absolute expiry and the idle time. Says nothing about revocation. */
+export function isUsable(session: { readonly expiresAt: Date; readonly lastSeenAt: Date }, now: Date): boolean {
+  return session.expiresAt.getTime() > now.getTime() && now.getTime() - session.lastSeenAt.getTime() < SESSION_POLICY.idleMs;
+}
+
 /**
  * Looks a presented token up. Returns null for anything not currently valid: malformed,
  * unknown, revoked, past the absolute expiry, idle too long, or belonging to a disabled user.
@@ -86,8 +91,7 @@ export async function resolveSession(
     .where(eq(sessions.tokenHash, hashSessionToken(token, keys)))
     .limit(1);
   if (!row || row.revokedAt || row.status !== "active") return null;
-  if (row.expiresAt.getTime() <= now.getTime()) return null;
-  if (now.getTime() - row.lastSeenAt.getTime() >= SESSION_POLICY.idleMs) return null;
+  if (!isUsable(row, now)) return null;
 
   if (now.getTime() - row.lastSeenAt.getTime() >= SESSION_POLICY.touchEveryMs) {
     await db.update(sessions).set({ lastSeenAt: now }).where(and(eq(sessions.id, row.id), isNull(sessions.revokedAt)));
@@ -123,15 +127,6 @@ export async function rotateSession(
     rotatedFrom: session.sessionId,
     ...meta,
   });
-}
-
-export async function revokeSession(db: Database, sessionId: string, reason: RevokeReason, now: Date): Promise<boolean> {
-  const rows = await db
-    .update(sessions)
-    .set({ revokedAt: now, revokedReason: reason })
-    .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt)))
-    .returning({ id: sessions.id });
-  return rows.length > 0;
 }
 
 export async function revokeUserSessions(

@@ -474,6 +474,63 @@ const en = {
     retry: "Try again",
     reference: "Reference",
   },
+  admin: {
+    title: "Command Center",
+    loading: "Loading…",
+    needsJavaScript: "The Command Center needs JavaScript. Turn it on in your browser, then reload the page.",
+    navLabel: "Command Center sections",
+    signedInAs: "Signed in as",
+    signOut: "Sign out",
+    signingOut: "Signing out…",
+    signOutFailed: "Sign-out did not work. You are still signed in. Please try again.",
+    backToStore: "Back to the store",
+    backToOverview: "Back to the overview",
+    login: {
+      title: "Staff sign-in",
+      intro: "Use your staff account to open the Command Center.",
+      email: "Email",
+      password: "Password",
+      submit: "Sign in",
+      submitting: "Signing in…",
+      invalidInput: "Enter your email and password.",
+      invalidCredentials: "The email or password is not correct.",
+      throttledSeconds: "Too many attempts. Try again in {count} seconds.",
+      throttledMinutes: "Too many attempts. Try again in about {count} minutes.",
+      refused: "This request could not be verified. Reload the page and try again.",
+      unavailable: "Sign-in is not available right now. Please try again in a moment.",
+    },
+    overview: {
+      title: "Overview",
+      intro: "These are the sections your role can open. Their tools will be added in later stages.",
+    },
+    sections: {
+      products: "Products",
+      taxonomy: "Categories and attributes",
+      media: "Images and media",
+      staff: "Staff and roles",
+      audit: "Activity log",
+    },
+    pending: {
+      title: "This section has not been built yet.",
+      body: "Your role can open it, and its tools will be added in a later stage.",
+    },
+    denied: {
+      title: "You do not have access to this section.",
+      body: "If you need it for your work, ask the store owner to update your role.",
+    },
+    noAccess: {
+      title: "Your account has no access to the Command Center.",
+      body: "Your role does not include any section of the Command Center, or you have no role yet. Ask the store owner to update your access.",
+    },
+    unavailable: {
+      title: "The Command Center is not available right now.",
+      body: "We could not check your access, so nothing is shown. Please try again in a moment.",
+    },
+    notFound: {
+      title: "This section does not exist.",
+      body: "The address may be wrong, or the section may have moved.",
+    },
+  },
 };
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
