@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPool } from "@/shared/db/client";
 import { migrateUp } from "@/shared/db/migrations";
@@ -333,6 +333,53 @@ describe("product page", () => {
     expect(codes(await catalog.storefront.getProduct({ locale: "en", slug: "evening-dress" }))).toEqual(["not_found"]);
     ok(await catalog.publication.publish(manager(), { productId: dress.productId, expectedVersion: draftAgain.version }));
     expect(ok(await catalog.storefront.getProduct({ locale: "en", slug: "evening-dress" })).id).toBe(dress.productId);
+  });
+
+  it("productExists: true only for a published product, by a slug of any locale", async () => {
+    const w = await world();
+    const dress = await eveningDress(w, "2030-02-01T00:00:00Z");
+    await scarf(w, "2030-03-01T00:00:00Z");
+    await draft(w);
+    const exists = (slug: string) => catalog.storefront.productExists({ slug });
+
+    expect(await exists("evening-dress")).toBe(true); // English slug
+    expect(await exists("پیراهن-مجلسی")).toBe(true); // Persian slug of the same product
+    expect(await exists("روسری")).toBe(true); // Persian-only product
+    expect(await exists("پیش-نویس")).toBe(false); // draft
+    expect(await exists("no-such-product")).toBe(false);
+
+    const unpublished = ok(await catalog.publication.unpublish(manager(), { productId: dress.productId, expectedVersion: dress.version }));
+    expect(await exists("evening-dress")).toBe(false);
+    expect(await exists("پیراهن-مجلسی")).toBe(false);
+    ok(await catalog.publication.publish(manager(), { productId: dress.productId, expectedVersion: unpublished.version }));
+    expect(await exists("evening-dress")).toBe(true);
+  });
+
+  it("productExists agrees with getProduct for every slug it is asked about", async () => {
+    const w = await world();
+    await eveningDress(w, "2030-02-01T00:00:00Z");
+    await draft(w);
+    for (const slug of ["evening-dress", "پیراهن-مجلسی", "پیش-نویس", "missing"]) {
+      const found = (await catalog.storefront.getProduct({ locale: "en", slug })).ok;
+      expect(await catalog.storefront.productExists({ slug }), slug).toBe(found);
+    }
+  });
+
+  it("productExists rejects invalid slugs without touching the database", async () => {
+    const spy = vi.spyOn(appPool, "query");
+    for (const slug of ["", " ", "Evening-Dress", "evening dress", "-a", "a--b", "a/b", "a'; drop table products;--", "a".repeat(161), "%D8%A7"]) {
+      expect(await catalog.storefront.productExists({ slug }), JSON.stringify(slug)).toBe(false);
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("productExists runs exactly one query, without a transaction", async () => {
+    const w = await world();
+    await eveningDress(w, "2030-02-01T00:00:00Z");
+    const spy = vi.spyOn(appPool, "query");
+    expect(await catalog.storefront.productExists({ slug: "evening-dress" })).toBe(true);
+    expect(await catalog.storefront.productExists({ slug: "nope" })).toBe(false);
+    expect(spy).toHaveBeenCalledTimes(2); // one statement per call: no BEGIN / COMMIT
   });
 
   it("offers only values and variants that an active variant still uses", async () => {

@@ -1,11 +1,13 @@
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
+import { createDatabase } from "@/shared/db/client";
 import { runInTransaction } from "@/shared/db/transaction";
-import type { Locale } from "@/shared/i18n/config";
+import { locales, type Locale } from "@/shared/i18n/config";
 
 import { parseDecimal } from "../domain/attributes";
 import { valid } from "../domain/errors";
 import { REQUIRED_LOCALE } from "../domain/localization";
+import { isSlug } from "../domain/text";
 import {
   attributes,
   attributeTranslations,
@@ -140,6 +142,15 @@ export interface StorefrontProduct {
 
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 60;
+
+/**
+ * The one definition of "this slug names a publicly visible product": a translation with this slug
+ * (in any supported locale) of an active, published product. `getProduct` and `productExists` both
+ * use it, so they cannot disagree. Restricting `locale` to the supported set lets PostgreSQL use the
+ * unique `(locale, slug)` index.
+ */
+const publishedProductBySlug = (slug: string) =>
+  and(inArray(productTranslations.locale, [...locales]), eq(productTranslations.slug, slug), eq(products.status, "active"), isNotNull(products.publishedAt));
 
 /** The row for `locale`, else the Persian one, else any. */
 function pick<T extends { locale: string }>(rows: readonly T[] | undefined, locale: string): T | undefined {
@@ -413,6 +424,23 @@ export function createStorefrontService({ pool }: CatalogDeps) {
     },
 
     /**
+     * Whether a publicly visible product has this slug in any supported locale: exactly one indexed
+     * existence query on the pool, with no transaction. Syntactically invalid slugs answer `false`
+     * without touching the database. Unlike the other storefront reads it lets database errors
+     * propagate, so a caller (the proxy) can tell "does not exist" from "could not check".
+     */
+    async productExists(input: { slug: string }): Promise<boolean> {
+      if (!isSlug(input.slug)) return false;
+      const [row] = await createDatabase(pool)
+        .select({ found: sql<number>`1` })
+        .from(productTranslations)
+        .innerJoin(products, eq(products.id, productTranslations.productId))
+        .where(publishedProductBySlug(input.slug))
+        .limit(1);
+      return row !== undefined;
+    },
+
+    /**
      * One published product by slug. The slug is looked up in `locale` first, then in any
      * locale, so a link in the other language still resolves; compare `slug` with the requested
      * one to redirect to the canonical URL.
@@ -423,7 +451,7 @@ export function createStorefrontService({ pool }: CatalogDeps) {
           .select({ id: products.id, brandId: products.brandId, primaryCategoryId: products.primaryCategoryId, publishedAt: products.publishedAt })
           .from(productTranslations)
           .innerJoin(products, eq(products.id, productTranslations.productId))
-          .where(and(eq(productTranslations.slug, input.slug), eq(products.status, "active")))
+          .where(publishedProductBySlug(input.slug))
           .orderBy(desc(sql`${productTranslations.locale} = ${input.locale}`))
           .limit(1);
         if (!match || !match.publishedAt) return null;

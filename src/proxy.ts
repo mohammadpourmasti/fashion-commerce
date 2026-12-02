@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getServerEnv } from "@/config/env";
 import { enforcePreviewGate, previewRobots, withNoIndex } from "@/shared/http/preview-gate";
+import { productExists } from "@/shared/http/product-exists";
+import { productNotFoundPath, productTarget, productUnavailable, productVerdict } from "@/shared/http/product-route";
 import { defaultLocale, isLocale, LOCALE_COOKIE, type Locale } from "@/shared/i18n/config";
 
 /**
@@ -15,6 +17,11 @@ import { defaultLocale, isLocale, LOCALE_COOKIE, type Locale } from "@/shared/i1
  * 2. Locale routing: every page lives under /{locale}. Requests without a locale prefix are
  *    redirected using, in order: the saved cookie, the Accept-Language header, then the default
  *    locale (fa).
+ *
+ * 3. Product existence (ADR-035). Only a real HTML `GET` of `/{locale}/products/{slug}` is checked
+ *    against the catalog, before the page renders: a missing product is rewritten to a static
+ *    route that answers a real 404, and a lookup that fails or times out answers 503 (never
+ *    cached, never "fail open"). RSC, prefetch and every other request pass with no query.
  *
  * There is deliberately no `matcher`: the proxy runs on every request, including `_next/static`,
  * `_next/image`, `public/` files and API routes, because the preview gate must cover all of
@@ -65,12 +72,31 @@ function routeLocale(request: NextRequest): NextResponse {
   return NextResponse.redirect(url);
 }
 
-export function proxy(request: NextRequest): NextResponse {
+/** Locale routing, then (product pages only) the existence check. */
+function handle(request: NextRequest): NextResponse | Promise<NextResponse> {
+  const located = routeLocale(request);
+  const target = productTarget(request);
+  if (!target) return located;
+
+  return productVerdict(target.slug, productExists).then((verdict) => {
+    if (verdict === "exists") return located;
+    if (verdict === "unavailable") return productUnavailable(target.locale);
+    const url = request.nextUrl.clone();
+    url.pathname = productNotFoundPath(target.locale);
+    url.search = "";
+    const rewritten = NextResponse.rewrite(url);
+    for (const cookie of located.cookies.getAll()) rewritten.cookies.set(cookie);
+    return rewritten;
+  });
+}
+
+export function proxy(request: NextRequest): NextResponse | Promise<NextResponse> {
   const env = getServerEnv();
-  if (env.APP_ENV !== "preview") return routeLocale(request);
+  if (env.APP_ENV !== "preview") return handle(request);
 
   const refused = enforcePreviewGate(request, { user: env.PREVIEW_BASIC_AUTH_USER, password: env.PREVIEW_BASIC_AUTH_PASSWORD });
   if (refused) return refused;
   if (request.nextUrl.pathname === "/robots.txt") return previewRobots();
-  return withNoIndex(routeLocale(request));
+  const response = handle(request);
+  return response instanceof Promise ? response.then(withNoIndex) : withNoIndex(response);
 }
