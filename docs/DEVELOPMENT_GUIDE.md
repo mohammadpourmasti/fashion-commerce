@@ -86,6 +86,9 @@ versions (`proxy.ts` instead of `middleware.ts`, `retry` in error boundaries,
 - Do not apply letter-spacing to Persian text (it breaks letter joining); the
   `tracking-*` tokens are already reset under `:lang(fa)`.
 - Wrap embedded LTR fragments (SKUs, codes, emails) in `dir="ltr"`.
+- Link to another language with `LocaleSwitcher` or a plain `<a>`, never with
+  `next/link` or the router: a client navigation changes the page but does not
+  save the language. Do not save it with `document.cookie` either (ADR-038).
 
 ### Money
 

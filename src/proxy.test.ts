@@ -122,13 +122,52 @@ describe("production and development", () => {
   });
 });
 
+const HTML = { accept: "text/html,application/xhtml+xml" };
+
+describe("locale cookie (ADR-038)", () => {
+  const saved = (response: NextResponse) => response.headers.get("set-cookie");
+
+  it("saves the locale of a page that is really opened, for a year and the whole site", async () => {
+    const proxy = await load({});
+    for (const headers of [HTML, { ...HTML, cookie: "NEXT_LOCALE=fa" }, { ...HTML, cookie: "NEXT_LOCALE=xx" }]) {
+      const cookie = saved(proxy(request("/en/women", headers)));
+      expect(cookie).toMatch(/^NEXT_LOCALE=en;/);
+      expect(cookie).toMatch(/Path=\//);
+      expect(cookie).toMatch(/Max-Age=31536000/);
+      expect(cookie).toMatch(/SameSite=lax/i);
+    }
+  });
+
+  it("does not send the cookie again when it already has that value", async () => {
+    const proxy = await load({});
+    expect(saved(proxy(request("/en", { ...HTML, cookie: "NEXT_LOCALE=en" })))).toBeNull();
+  });
+
+  it.each<[string, string, Record<string, string>, string?]>([
+    // Next.js removes its own headers before the proxy runs, so this is all the proxy sees of an
+    // RSC navigation or prefetch.
+    ["a client navigation or prefetch", "/en/women", { accept: "*/*" }],
+    ["a request without Accept", "/en/women", {}],
+    ["an RSC request with its markers", "/en/women?_rsc=abc", { ...HTML, rsc: "1" }],
+    ["a router prefetch with its marker", "/en/women", { ...HTML, "next-router-prefetch": "1" }],
+    ["a browser prefetch", "/en/women", { ...HTML, "sec-purpose": "prefetch" }],
+    ["a browser prerender", "/en/women", { ...HTML, "sec-purpose": "prefetch;prerender" }],
+    ["a browser prefetch with the older header", "/en/women", { ...HTML, purpose: "prefetch" }],
+    ["a POST", "/en/women", HTML, "POST"],
+    ["a HEAD", "/en/women", HTML, "HEAD"],
+  ])("never changes the saved locale on %s", async (_name, path, headers, method) => {
+    const proxy = await load({});
+    expect(saved(proxy(request(path, { ...headers, cookie: "NEXT_LOCALE=fa" }, method)))).toBeNull();
+    expect(saved(proxy(request(path, headers, method)))).toBeNull();
+  });
+});
+
 
 // ---------------------------------------------------------------------------------------------
 // Product existence (ADR-035). The lookup is replaced by a mock; the catalog query itself is
 // covered by the catalog integration tests.
 // ---------------------------------------------------------------------------------------------
 
-const HTML = { accept: "text/html,application/xhtml+xml" };
 const SLUG = "evening-dress";
 
 async function loadWithLookup(lookup: (slug: string) => Promise<boolean>, values: Record<string, string> = {}) {
@@ -228,6 +267,7 @@ describe("product existence", () => {
       ["/products/x", HTML],
       ["/fa/product-not-found", HTML],
       [`/fa/products/${SLUG}?_rsc=abc`, HTML],
+      [`/fa/products/${SLUG}`, { accept: "*/*" }], // what the proxy really sees of an RSC request
       [`/fa/products/${SLUG}`, { accept: "text/x-component" }],
       [`/fa/products/${SLUG}`, { ...HTML, rsc: "1" }],
       [`/fa/products/${SLUG}`, { ...HTML, "next-router-prefetch": "1", purpose: "prefetch" }],

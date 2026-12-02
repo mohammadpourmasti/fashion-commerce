@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { localeMeta, locales, switchLocalePath, type Locale } from "@/shared/i18n/config";
@@ -25,11 +24,10 @@ function Links({ current, label, tone = "light", compact, touch, pathname }: Pro
           const active = locale === current;
           return (
             <li key={locale} className={compact ? "px-2" : undefined}>
-              <Link
+              {/* A plain link, not next/link: it loads a full page, and only that makes the proxy save
+                  the language (ADR-038). A cookie written here would last only 7 days in Safari. */}
+              <a
                 href={switchLocalePath(pathname, locale)}
-                // The proxy saves the locale of every request, so prefetching the other language
-                // would overwrite the visitor's choice before they make one.
-                prefetch={false}
                 hrefLang={localeMeta[locale].intl}
                 lang={locale}
                 aria-label={compact ? localeMeta[locale].nativeName : undefined}
@@ -47,7 +45,7 @@ function Links({ current, label, tone = "light", compact, touch, pathname }: Pro
                 )}
               >
                 {compact ? locale.toUpperCase() : localeMeta[locale].nativeName}
-              </Link>
+              </a>
             </li>
           );
         })}

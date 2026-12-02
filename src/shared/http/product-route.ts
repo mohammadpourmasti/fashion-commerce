@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isPageRequest } from "@/shared/http/page-request";
 import { dictionaries } from "@/shared/i18n/dictionaries";
 import { isLocale, localeMeta, locales, type Locale } from "@/shared/i18n/config";
 
@@ -18,22 +19,15 @@ export type ProductTarget = { locale: Locale; slug: string | null };
 
 /**
  * The product a request is asking for, or null when this request must pass without any lookup:
- * only a real `GET` of the exact product path that wants an HTML document qualifies. RSC payloads
- * (`?_rsc=`, `Accept: text/x-component`) and speculative prefetches never do. A slug that is not
+ * only a page request (`isPageRequest`) for the exact product path qualifies. A slug that is not
  * valid percent-encoding is reported as `slug: null`: it cannot exist, and needs no query.
  */
 export function productTarget(request: NextRequest): ProductTarget | null {
-  if (request.method !== "GET") return null;
+  if (!isPageRequest(request)) return null;
   const match = PRODUCT_PATH.exec(request.nextUrl.pathname);
   const locale = match?.[1];
   const raw = match?.[2];
   if (!locale || !raw || !isLocale(locale)) return null;
-
-  const { headers, nextUrl } = request;
-  // Next.js strips its Flight headers before the proxy sees them, but check anyway: skipping is always safe.
-  if (nextUrl.searchParams.has("_rsc") || headers.has("rsc") || headers.has("next-router-prefetch")) return null;
-  if (!(headers.get("accept") ?? "").includes("text/html")) return null;
-  if (/prefetch/i.test(`${headers.get("sec-purpose") ?? ""} ${headers.get("purpose") ?? ""}`)) return null;
 
   try {
     return { locale, slug: decodeURIComponent(raw) };

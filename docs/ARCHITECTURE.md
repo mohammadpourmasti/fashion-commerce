@@ -117,7 +117,9 @@ modules/<name>/
 
 - Every page is under `/{locale}`; `fa` (default, RTL) and `en` (LTR).
 - `src/proxy.ts` redirects un-prefixed URLs using the `NEXT_LOCALE` cookie, then
-  `Accept-Language`, then the default.
+  `Accept-Language`, then the default. It saves the locale of pages that are
+  really opened, never of RSC requests or prefetches, so the language switcher
+  loads a full page (ADR-038).
 - The root layout reads the locale with `next/root-params` and sets
   `<html lang dir>`; `generateStaticParams` prerenders both locales.
 - Dictionaries are typed TypeScript objects; `en.ts` defines the shape and every

@@ -670,7 +670,7 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - *Bag and wishlist* are stored in the visitor's browser. Only choices and quantities are stored; prices are always read from the catalogue. There is no checkout, payment, stock or account.
 - *Layout.* The homepage follows the approved mock-up in ivory, sand and espresso; wine and plum are no longer used as large surfaces. The footer keeps its earlier rounded-panel design.
 - *Images.* Campaign and editorial photographs are resized and saved as WebP, which is resolved first. Originals are kept outside `public/` in `image-originals/` (not committed, not in the Docker context).
-- *Language switcher* links are not prefetched, because the proxy saves the locale of each request.
+- *Language switcher* links are not prefetched, because the proxy saves the locale of each request. (Replaced by ADR-038.)
 
 **Consequences:** the service claims on the homepage (delivery, secure payment, 24/7 support, packaging) and the "best sellers" title must be confirmed or changed before launch. Remove the demo catalogue once the real storefront has prices, stock and a bag.
 
@@ -723,3 +723,23 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Several instances behind one load balancer need the same `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` and `AUTH_SECRET`, and the proxy must pass the original `Host` or `X-Forwarded-Host`.
 - `identity.purge()` still has no scheduler, so expired sessions stay in the table. They are never accepted.
 - CI's end-to-end job has no database: it checks that the admin fails closed, and the integration tests cover sign-in, rotation and roles. The browser tests that sign in run only with a prepared throwaway database (see the development guide).
+
+## ADR-038 — Only a real choice saves the language
+
+**Status:** Accepted · 2026-11-30 · replaces the language-switcher rule in ADR-036
+
+**Context:** The proxy saved the locale of every localized request, including prefetches. Next.js 16.4.6 sends a few prefetches at a time and does not pause the rest during a navigation. After a visitor switched from English to Persian, the answer saved `fa`, but the English page's queued prefetches were still to be sent. They now carried `fa` on `/en` paths, so the proxy saved `en` again, and the visitor's next visit to `/` could open in English. Usually the new page's own prefetches put it right a moment later. An English tab left open could do the same after Persian was opened in a new tab.
+
+**Decision:**
+
+- *Proxy.* It saves the locale only for a page request (`isPageRequest` in `src/shared/http/page-request.ts`): a `GET` that accepts HTML and is not a prefetch. Next.js removes its own RSC and prefetch headers before the proxy runs, so the `Accept` header decides. The product check (ADR-035) uses the same function, with the same rules as before.
+- *Language switcher.* Its links are plain `<a>` elements, so switching loads a full page and the proxy saves the choice, as it does for a new tab or without JavaScript. The proxy is the only writer. Both parts are needed: the proxy would not save a client navigation.
+- *Rejected: a cookie written by the switcher.* WebKit's documented tracking prevention deletes cookies set with `document.cookie` after about 7 days, whatever their `max-age`. Safari would forget the choice, and the proxy would not renew it, because it sends nothing when the value already matches. A server response does not normally have this limit. This comes from WebKit's documentation and was not tested on a device. A separate endpoint could also save the choice, but an older answer could undo a newer choice, which would bring back this kind of problem.
+
+**Consequences:**
+
+- Switching language is slower than a client navigation, and anything held only in the page's memory is lost: form fields that were filled in, and the sample bag and wishlist if the browser blocks storage. When they are stored, the bag and wishlist are kept.
+- A client navigation to another language does not save it, so links between languages must load a full page. The only others are on the bilingual 404 page, which has its own root, so they already do.
+- Back or Forward changes the saved language only if the browser requests the page again. Client navigations after that do not change it either. Nor does a page rendered by the browser in advance, or any client navigation that follows it.
+- A shared cache in front of the application must let page requests reach the proxy, or the choice is not saved.
+- End-to-end tests force the order that caused the problem and check that the server's answer to a switch saves the language for a year.

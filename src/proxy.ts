@@ -2,12 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getServerEnv } from "@/config/env";
 import { enforcePreviewGate, previewRobots, withNoIndex } from "@/shared/http/preview-gate";
+import { isPageRequest } from "@/shared/http/page-request";
 import { productExists } from "@/shared/http/product-exists";
 import { productNotFoundPath, productTarget, productUnavailable, productVerdict } from "@/shared/http/product-route";
 import { defaultLocale, isLocale, LOCALE_COOKIE, type Locale } from "@/shared/i18n/config";
 
 /**
- * Two jobs, in this order (ADR-032):
+ * Three jobs, in this order (ADR-032):
  *
  * 1. Preview gate. When APP_ENV=preview every request, with no exception, needs the Basic Auth
  *    credentials, and every response carries `X-Robots-Tag: noindex`. This is the application's
@@ -16,7 +17,9 @@ import { defaultLocale, isLocale, LOCALE_COOKIE, type Locale } from "@/shared/i1
  *    inert (and preview settings refuse to boot, see src/config/app-env.ts).
  * 2. Locale routing: every page lives under /{locale}. Requests without a locale prefix are
  *    redirected using, in order: the saved cookie, the Accept-Language header, then the default
- *    locale (fa).
+ *    locale (fa). Only really opening a page saves its locale (ADR-038). RSC navigations and
+ *    prefetches never do: a prefetch of the previous language can be sent after the visitor has
+ *    chosen another one. The language switcher therefore loads a full page.
  *
  * 3. Product existence (ADR-035). Only a real HTML `GET` of `/{locale}/products/{slug}` is checked
  *    against the catalog, before the page renders: a missing product is rewritten to a static
@@ -57,7 +60,7 @@ function routeLocale(request: NextRequest): NextResponse {
   const first = pathname.split("/")[1] ?? "";
   if (isLocale(first)) {
     const response = NextResponse.next();
-    if (request.cookies.get(LOCALE_COOKIE)?.value !== first) {
+    if (isPageRequest(request) && request.cookies.get(LOCALE_COOKIE)?.value !== first) {
       response.cookies.set(LOCALE_COOKIE, first, {
         path: "/",
         maxAge: 60 * 60 * 24 * 365,
