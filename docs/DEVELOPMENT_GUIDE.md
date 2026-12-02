@@ -99,21 +99,35 @@ palette is removed — only brand tokens are available.
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `ivory` / `canvas` | #F2EDE5 | Page background (Warm Ivory) |
-| `ivory-deep` | #E8E0D5 | Panels, image placeholders |
+| `ivory` / `canvas` | #F4EEE5 | Page background (Warm Ivory) |
+| `sand` | #E8DCCB | Panels, image frames, borders |
 | `white` / `surface` | #FFFFFF | Cards, inputs, overlays |
-| `charcoal` / `ink` | #24151B | Main text, primary buttons, dark grounds (15.0:1 on ivory) |
-| `charcoal-soft` | #3B2A31 | Hover on charcoal |
-| `burgundy` | #4A1F2D | Deep Burgundy: headings, links, hero and dark sections (11.8:1 on ivory) |
-| `burgundy-soft` | #5C2A3B | Hover on burgundy; ivory text only |
-| `stone-ink` / `muted` | #625459 | Small secondary text (6.2:1 on ivory, 5.5:1 on ivory-deep) |
-| `stone` | #8A7F82 | Large text, icons, indices (3.3:1) |
-| `line` | #D9D0C3 | Hairline borders and rules |
-| `champagne` / `accent` | #B69A70 | Decorative accents on light grounds (2.3:1); text on burgundy (5.1:1) and charcoal (6.5:1) |
-| `champagne-soft` | #E3D6C0 | Selection, subtle highlights |
+| `espresso` / `ink` | #302321 | Text (13.1:1 on ivory) |
+| `espresso-soft` | #4A3A36 | Hover on espresso |
+| `wine` | #6B252D | Deep Wine: footer brand name and headings, link hover (9.5:1 on ivory) |
+| `wine-deep` | #561D24 | Hover on wine; ivory text only |
+| `stone-ink` / `muted` | #675850 | Small secondary text (5.9:1 on ivory, 5.0:1 on sand) |
+| `stone` | #85766C | Large text, icons, indices (3.8:1) |
+| `line` | #D9CCB9 | Hairline borders and rules |
+| `plum` | #75445F | Royal Plum: secondary signature colour, currently only a small footer detail (6.6:1 on ivory; ivory text on it 6.6:1) |
+| `plum-deep` | #5F3650 | Hover on plum; ivory text only |
+| `champagne` / `accent` | #B69A70 | Thin rules and details on light grounds (2.3:1); text only on espresso (5.7:1) |
+| `champagne-soft` | #EADFCA | Selection, subtle highlights |
 
-`src/shared/ui/palette-contrast.test.ts` reads these tokens and fails when a pairing the design
-uses drops below its WCAG 2.2 AA threshold (ADR-032).
+Ivory, sand and espresso lead; wine and plum are not used as large surfaces (ADR-036). Plum is the only purple-family colour and stays muted. No colour filter is applied to campaign photos; collection banners lay a soft gradient behind their copy (`collection-banner.tsx`). `src/shared/ui/palette-contrast.test.ts` reads these tokens and fails when a pairing drops below its WCAG 2.2 AA threshold or a token other than plum turns purple (ADR-033, ADR-034).
+
+### Campaign photography
+
+Brand photos live in `public/images/campaign` and `public/images/editorial`, never mixed with catalogue media. Components ask for a *slot*, and `src/app/[locale]/_components/campaign-media.ts` maps each slot to a file name, which is not always the slot name (for example `hero-1` is `hero-women`). The first existing file wins, in the order `.webp`, `.avif`, `.jpg`, `.jpeg`, `.png`. Use `<CampaignImage slot=... />` rather than `next/image` directly. A missing photo renders a labelled placeholder in development and preview, and a neutral frame in production. Originals stay in `image-originals/`, which is excluded from Git and from the Docker context.
+
+- Rendered today: `hero-1` to `hero-3`, `women`, `children`, `accessories`, `banner-women`, `banner-underwear`, `story`, `editorial-accessories` and `editorial-underwear`.
+- Defined but not rendered: `edit-1` to `edit-4`, `styling-1` to `styling-3`, `editorial-women` and `editorial-kids`. The file mapped to `edit-2` does not exist.
+- `children` is used only by the children card on the home page. The children collection banner and the children "other collections" tile use `hero-2`.
+- Framing is set per use with `object-position` classes in the components, so check every use when a photo is replaced.
+
+### Motion
+
+Animate only `transform` and `opacity`. Classes in `globals.css`: `reveal`, `art-zoom`, `draw-rule`, `tile-reveal`, `hero-*`, `panel`, `swipe-row`, and the scroll-linked `parallax` and `rise-in` (progressive enhancement). Everything must respect `prefers-reduced-motion`; never auto-advance content without a pause control.
 
 ### Typography
 

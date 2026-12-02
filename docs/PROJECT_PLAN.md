@@ -175,7 +175,15 @@ Phase 6A, step S1 (ADR-032; no migration, no database change, no catalog change)
 
 ## Open questions for the product owner
 
-- Final brand name and wordmark (the UI currently uses the working name "Fashion Commerce").
+- Brand name (resolved 2026-11-28): `AVENOOR` in Latin script and «آونور» in Persian. The header wordmark is set as text.
 - Launch currencies and whether IRR prices display in toman (current default) or rial.
 - Which payment providers (domestic Shaparak gateways vs. international) to target first.
 - Additional locales (e.g. Arabic) — the i18n layer already supports adding them.
+
+Phase 6A, step S2 (storefront shell; no catalog data, no database change):
+
+- Responsive header (mobile menu, visual search panel, account and bag entry points), full footer, editorial home (hero, four collections, brand story, in-store and online experience) and empty-state pages for each collection, the bag and the account. Artwork is repository-owned SVG in `public/images/editorial`; no products, prices or availability are shown. Search, sign-in and the bag have no backend yet and say so.
+
+Phase 6A, step S2 revised (ADR-033; no catalog data, no database change): the first S2 look was replaced by a light, photography-led luxury editorial storefront: Warm Ivory, Sand, Deep Wine, Champagne and Espresso; a three-slide accessible campaign hero; photography tiles for the four collections; an editorial selection and styling section (clearly not products); brand story; light footer. Campaign photos are supplied separately into `public/images/campaign`; until then development and preview show labelled placeholders and production shows neutral frames.
+
+Phase 6A, later changes (ADR-035 and ADR-036; no migration): a real 404 for unknown product URLs; a redesigned home page; a demo storefront (sample catalogue, bag, wishlist, search and a sample checkout) limited to development and preview; WebP campaign photographs and full-width collection banners. The editorial selection and styling sections and the SVG artwork mentioned in the S2 notes above are not part of the current storefront.

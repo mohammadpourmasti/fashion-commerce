@@ -598,3 +598,98 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - The proxy now executes for every request, static files included; the cost is one cached environment read and an early return in production.
 - The Caddyfile has not been run against a live Caddy: its 401 response may not carry `X-Robots-Tag` (the app-level layer sets it on anything that reaches the app); verify in S6.
 - The `preview` database-name guard can be satisfied by naming alone; it does not replace separate credentials and hosts.
+
+## ADR-033 — Luxury editorial storefront: light palette, campaign photography and motion (Phase 6A, S2)
+
+**Status:** Accepted · 2026-11-17 · supersedes the colour values of ADR-032 (its environment and preview rules are unchanged)
+
+**Context:** The first S2 storefront (dark burgundy sections, abstract SVG art) was not approved. The direction is a premium, photography-led fashion experience in warm, light tones.
+
+**Decision:**
+
+- *Palette.* Warm Ivory `#F4EEE5` (page), Sand `#E8DCCB` (panels), Deep Wine `#6B252D` (headings, buttons, links), Champagne `#B69A70` (thin rules and details) and Espresso `#302321` (text). Derived: `wine-deep #561D24` (button hover), `espresso-soft #4A3A36`, `champagne-soft #EADFCA`, `stone-ink #675850` (small secondary text), `stone #85766C` (large text and indices), `line #D9CCB9`. Ivory and neutrals dominate; there are no large dark sections; no purple, violet or mauve (the palette test checks hues). Measured contrast: espresso on ivory 13.1:1, wine on ivory 9.5:1, stone-ink on ivory 5.9:1 (5.0:1 on sand), champagne on espresso 5.7:1; champagne on ivory (2.3:1) is decorative only. `palette-contrast.test.ts` enforces every pairing.
+- *Campaign photography.* Photos live in `public/images/campaign/<slot>.{avif,webp,jpg,jpeg}` and are strictly separate from future catalogue media. Slots: `hero-1..3`, `women`, `children`, `accessories`, `underwear`, `edit-1..4`, `styling-1..3`, `story` (`campaign-media.ts`). A slot with no file renders a placeholder: **labelled** ("Campaign image placeholder" plus the slot name) only when `showsCampaignPlaceholders()` allows it (development and `APP_ENV=preview`), and a plain neutral frame, with no text, in production. The decision is made when the page renders, so a production build (APP_ENV unset resolves to production) contains no placeholder wording in its HTML. A placeholder is never product photography and carries no product data. Alt text for real photos is generic (for example "Autumn–Winter campaign image") until the photos exist; refine it to describe each real image.
+- *Editorial, not catalogue.* The "Editorial selection" and styling sections are themed editorial content, labelled as not a shop listing, with no products, prices or specifications. They link only to the collection pages, which are honest empty states.
+- *Retired artwork.* The six SVG files in `public/images/editorial` are no longer used by the UI. They are kept in the repository for now and may be deleted later.
+- *Hero carousel.* Three slides cross-fade; a thin progress bar both shows and drives the timing (its CSS animation ending advances the slide, so there is no JavaScript timer). Manual previous, next and per-slide controls; a pause button; auto-advance stops on hover, on keyboard focus, while the tab is hidden and under `prefers-reduced-motion` (where the pause button is hidden too). Inactive slides are `inert`. Swipe works on touch and respects RTL.
+- *Motion.* Only `transform` and `opacity` animate. Scroll-linked parallax and rise-in use CSS scroll-driven animations (`animation-timeline: view()`) inside `@supports` and `prefers-reduced-motion: no-preference`, so other browsers show the finished design. No animation library. Mobile menu and search are panels that fade and rise, inert while closed. Category tiles zoom, draw a rule, and slide a label up (pointer devices only). Page transitions are deliberately not used yet.
+
+**Consequences and risks:**
+
+- Without real photographs the page shows labelled placeholders in development and preview; supplying and licensing the photos is a separate task. Placeholders cannot appear in production, which instead shows neutral frames.
+- Photos are served through `next/image` (AVIF and WebP by the image optimizer; `sharp` must be present in the deployed image). The first hero image is prioritised; keep it light because it is the LCP element.
+- The three hero slides are all loaded up front (the others lazily). Keep hero files modest.
+- Scroll-driven effects are Chromium-led; Safari and Firefox fall back to static images.
+- The first hero slide holds the page `h1`; an end-to-end test that reads it can briefly miss it while another slide is active.
+
+## ADR-034 — Wine and Royal Plum as signature colours (Phase 6A, S2)
+
+**Status:** Accepted · 2026-11-18 · amends the colour rules of ADR-033 (campaign photography, motion and structure are unchanged)
+
+**Context:** The light-led palette of ADR-033 used Deep Wine only for buttons and headings and had no second brand colour, so the storefront was not recognisable. The brief asks for wine and plum as visible signature colours.
+
+**Decision:**
+
+- *Palette and rough visual proportions.* Warm Ivory `#F4EEE5` 30, Deep Wine `#6B252D` 25, Sand `#E8DCCB` 15, Royal Plum `#685363` 15, Espresso `#302321` 8, Champagne `#B69A70` 7. New tokens: `plum` and `plum-deep #53414E` (hover; ivory text only). Proportions are a guide, not a coverage rule.
+- *Rhythm on the homepage.* Hero photography stays on ivory with plum eyebrows. A slim wine band follows the hero. Collections sit on ivory with plum indices. The editorial selection is a wine surface (ivory headings, champagne-soft text). Styling is ivory with a plum block offset behind the main photograph. The brand story is on sand with a wine block behind the photograph and the in-store and online pillars on a plum panel. The closing call to action is a plum surface with an ivory button. The footer stays sand with a wine top border. Full-width dark sections are limited to the wine editorial section and the plum closing section.
+- *Photography.* No overlay, tint or filter is applied to campaign photos; colour is added only around them.
+- *Rules.* Plum is the only purple-family token and must stay muted (saturation under 0.25); no gradients between brand colours, no bright or neon purple. Champagne stays a thin detail. Measured contrast: plum on ivory 6.1:1 (5.2:1 on sand), ivory on plum 6.1:1, champagne-soft on wine 8.3:1, champagne-soft on plum 5.3:1. `palette-contrast.test.ts` enforces each pairing and the muted-plum rule.
+
+## ADR-035 — A real 404 for unknown products, decided in the proxy (Phase 6A)
+
+**Status:** Accepted · 2026-11-25 · adds a use of the proxy to ADR-032 and one read to the storefront service of ADR-031
+
+**Context:** With Cache Components the product page streams from behind a Suspense shell, so a `notFound()` inside it can no longer change the status: the response is already `200` (Next.js 16.4 documents this for `notFound`, `loading` and streaming). Unknown product URLs therefore answered `200` with `noindex`. The documented way to a real status is to decide before the page renders, in the proxy. Alternatives rejected: `generateStaticParams` with `dynamicParams = false` (every product published after a build would 404 until the next deploy), and a cached check outside Suspense (unlisted slugs get an App Shell first, so still `200`).
+
+**Decision:**
+
+- *Scope.* Only a real HTML `GET` of exactly `/{locale}/products/{slug}` is checked. Skipped with no query: any other path (home, collections, cart, account, `/{locale}/products`), other methods, requests without `Accept: text/html`, RSC payloads (`?_rsc=`, `Accept: text/x-component`) and prefetches (`Sec-Purpose` or `Purpose` containing `prefetch`; Next.js also strips its own `rsc` and `next-router-prefetch` headers before the proxy sees them, and they are skipped too if present). The proxy has no `matcher` by design (the preview gate must see every request), so the restriction is a pathname test inside the function.
+- *Order.* Preview gate first (an unauthenticated request never reaches the lookup), then locale routing (an unlocalized path is redirected and never checked), then the product check. The preview `noindex` header is added to every outcome.
+- *Catalog contract.* `catalog.storefront.productExists({ slug })` answers `true` for a published, active product with that slug in any supported locale. It shares one visibility rule with `getProduct` (`publishedProductBySlug`), so the two cannot disagree. It runs one statement on the pool (no transaction), restricted to supported locales so the unique `(locale, slug)` index applies, and answers `false` for syntactically invalid slugs without a query. Unlike the other storefront reads it lets database errors propagate.
+- *Outcomes.* exists: the request continues. Missing, or a slug that is not valid percent-encoding: rewritten to `/{locale}/product-not-found`, a static route that calls `notFound()` while prerendering, which keeps its status: a real `404` with the localized not-found page and `noindex`, with the requested URL unchanged and the locale cookie kept. Any failure (database not configured, unreachable, error, over the deadline): `503` with `Cache-Control: no-store` and `Retry-After: 5`, localized and `noindex`. The proxy never fails open: an unverified product is neither shown nor declared missing.
+- *Pool.* The proxy owns a separate pool (`src/shared/db/proxy-pool.ts`), because Next.js says the proxy runs separately from render code and must not rely on shared modules or globals. `max: 2`, connect timeout 400 ms, query and statement timeout 400 ms, and an overall deadline of 500 ms around the lookup. It is kept under its own `globalThis` key so a re-evaluated proxy module reuses it. Connections per Node process: `DATABASE_POOL_MAX` (default 10) plus 2. With PostgreSQL's default `max_connections = 100` that leaves room for several processes plus migrations; recompute when more processes or a smaller server limit are used.
+- *Logging.* A failed lookup logs the error class and code only (never the message, which can contain hosts or relation names, and never the connection string).
+
+**Consequences and risks:**
+
+- Every HTML request to a product URL costs one indexed lookup and up to two extra connections per process. Link prefetches and client navigations do not. A client-side navigation to an unknown slug still renders the not-found UI with `200` (only document requests get the status).
+- During a database outage product pages answer `503` instead of the page's own "unavailable" state; other pages are unaffected.
+- A `404` is not cached by the proxy, so a product published a moment later is served at once.
+- The proxy bundle now includes the catalog module and `pg`.
+- Product search, canonical redirects and metadata stay in the page; the proxy only decides existence.
+
+## ADR-036 — Demo storefront, WebP campaign images and the homepage redesign (Phase 6A)
+
+**Status:** Accepted · 2026-11-26 · amends ADR-032 (preview content), ADR-033 and ADR-034 (homepage layout and colour use)
+
+**Context:** The client asked for a homepage matching an approved mock-up, and for a shop that can be clicked through (listing, product page, bag) before real products and photographs exist.
+
+**Decision:**
+
+- *Demo storefront.* Sample products live in code (`@/modules/commerce`, `demo-catalog.ts`), never in a database. They are shown only when `showsDemoStore()` allows it: development and `APP_ENV=preview`. Production keeps the real catalogue and empty states, and `/{locale}/shop/{id}` renders the not-found page there. This amends the ADR-032 rule that the preview starts with empty states only. Every demo surface says it is a sample. Products have no photographs (an outline drawing stands in).
+- *Bag and wishlist* are stored in the visitor's browser. Only choices and quantities are stored; prices are always read from the catalogue. There is no checkout, payment, stock or account.
+- *Layout.* The homepage follows the approved mock-up in ivory, sand and espresso; wine and plum are no longer used as large surfaces. The footer keeps its earlier rounded-panel design.
+- *Images.* Campaign and editorial photographs are resized and saved as WebP, which is resolved first. Originals are kept outside `public/` in `image-originals/` (not committed, not in the Docker context).
+- *Language switcher* links are not prefetched, because the proxy saves the locale of each request.
+
+**Consequences:** the service claims on the homepage (delivery, secure payment, 24/7 support, packaging) and the "best sellers" title must be confirmed or changed before launch. Remove the demo catalogue once the real storefront has prices, stock and a bag.
+
+**ADR-036 amendment (2026-11-26): collection banners and catalogue layout.**
+- Collection pages open with a full-width photograph with the copy on it (`collection-banner.tsx`). The copy side is physical and set per photo, because photos are never mirrored.
+- `banner-women` and `banner-underwear` are used only by those two banners. The home page and the "other collections" tiles keep their earlier photos (the underwear flat lay is `editorial-underwear`).
+- Demo listings and product pages follow the structure of a reference shop chosen by the owner (drop-down filter bar, edge-to-edge grid, gallery with a thumbnail rail, collapsible details). No reference assets or text are used. Reviews, discounts, payment badges, stock warnings and delivery promises are left out until real data exists.
+
+**ADR-036 amendment (2026-11-26): search, sample checkout and customer-care drafts.**
+- Search (`/search`) matches the sample products only; production keeps the "search is not on yet" note.
+- `/checkout` validates recipient details in the browser and then discards them. It has no payment fields, stores and sends nothing and creates no order. Real ordering and payment stay in the commerce phase of the project plan.
+- `/info/*` pages are drafts: they state only what the sample shop does today and mark every business decision as undecided. The privacy page must be rewritten whenever data handling changes.
+- All three, and their footer links, are hidden in production along with the rest of the demo shop.
+
+**ADR-036 amendment (2026-11-28): brand spelling, the children photograph and corrections to earlier notes.** Earlier entries are kept as written; where they differ from the points below, the points below describe the current code.
+
+- *Brand spelling (decision).* The official Latin name is `AVENOOR` and the official Persian name is «آونور». The Persian line under the header wordmark uses the same spelling in both languages, and the English name and page title are written `AVENOOR`. The two slogans are unchanged. Technical identifiers such as the `fashion-commerce` package name and the `avenor.demo.*` browser storage keys are not display names and are unchanged.
+- *Children photograph (2026-11-27).* The home hero, the children collection banner and the children "other collections" tile use slot `hero-2` (`hero-kids.webp`). The children card on the home page uses slot `children` (`collection-children.webp`, a separate crop of the same photograph). `editorial-kids.webp` holds the same photograph and is not rendered. This replaces, for children only, the statement above that the tiles keep their earlier photos.
+- *Retired artwork (correction to ADR-033).* The six SVG files are not in the repository: no commit in the local history contains them, there is no SVG under `public/`, and `HEAD` tracks no file under `public/`.
+- *Plum values (correction to ADR-034).* The current tokens are `plum #75445F` and `plum-deep #5F3650` (6.6:1 for plum on ivory, and for ivory on plum). The palette test requires a saturation below 0.3 for both.
+- *Photo treatment.* Collection banners lay a gradient behind their copy, which is an exception to the "no overlay" rule of ADR-034.
+- *Campaign slots.* `campaign-media.ts` is the current list of slots and file names. The editorial selection and styling slots are still defined but no page renders them.
