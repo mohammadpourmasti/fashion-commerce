@@ -47,5 +47,14 @@ next-env.d.ts
 
 # local verification artifacts
 /verify-phase1.log
+/verify-phase2a.log
 /Claude outputs/
 /drizzle/_generated/
+
+# original campaign photos (web versions live in public/)
+/image-originals/
+
+# local backups and temporary archives (backups belong outside the repository)
+/image-originals-backup*/
+/AVENOOR-Backups/
+claude-snapshot.tgz
