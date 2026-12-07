@@ -25,9 +25,9 @@ export function SignOutForm({ action, locale, copy }: Props) {
   return (
     <form action={submit} className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
       <input type="hidden" name="locale" value={locale} />
-      <SubmitButton label={copy.signOut} pendingLabel={copy.signingOut} variant="secondary" />
+      <SubmitButton label={copy.signOut} pendingLabel={copy.signingOut} variant="inverse" />
       {state ? (
-        <p ref={alert} id="sign-out-message" role="alert" tabIndex={-1} className="border-s-2 border-danger px-4 py-2 text-danger">
+        <p ref={alert} id="sign-out-message" role="alert" tabIndex={-1} className="rounded-control border border-danger bg-ivory px-4 py-2 text-sm text-danger">
           {copy.signOutFailed}
         </p>
       ) : null}

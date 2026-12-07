@@ -15,13 +15,13 @@ export default function AdminError({ error, retry }: { error: unknown; retry: ()
   const digest = error instanceof Error && "digest" in error && typeof error.digest === "string" ? error.digest : undefined;
 
   return (
-    <AdminFrame locale={locale} dict={dict}>
+    <AdminFrame locale={locale} dict={dict} variant="simple">
       <AdminState
         title={dict.errors.errorTitle}
         body={dict.errors.errorBody}
         action={
           <div className="flex flex-wrap items-center gap-6">
-            <Button onClick={() => retry()}>{dict.errors.retry}</Button>
+            <Button variant="wine" className="rounded-control" onClick={() => retry()}>{dict.errors.retry}</Button>
             {digest ? (
               <p className="text-xs text-muted">
                 {dict.errors.reference}: <code dir="ltr">{digest}</code>

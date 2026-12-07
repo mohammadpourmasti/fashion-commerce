@@ -46,6 +46,8 @@ export interface AuthenticateInput {
   /**
    * Pass false when the response cannot set cookies, such as a Server Component render. Rotating
    * there would revoke the browser's token without delivering the new one and sign the user out.
+   * It also accepts a token replaced moments ago (`resolveSession`), so pass it for reads only,
+   * never in a request that changes something.
    */
   readonly rotate?: boolean;
 }
@@ -89,7 +91,8 @@ export function createContextFactory(deps: ContextDeps) {
       const token = readSessionCookie(input.cookieHeader, cookie);
       if (!token) return anonymous(input);
       const at = now();
-      const session = await runInTransaction(pool, (tx) => resolveSession(tx.db, keys, token, at));
+      // A render may have been requested with the token a renewal has just replaced.
+      const session = await runInTransaction(pool, (tx) => resolveSession(tx.db, keys, token, at, { acceptReplaced: input.rotate === false }));
       if (!session) return anonymous(input, [buildClearCookie(cookie)]);
 
       const setCookies: string[] = [];

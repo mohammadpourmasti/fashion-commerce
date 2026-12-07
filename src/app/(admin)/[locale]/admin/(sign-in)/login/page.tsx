@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
-import { Heading } from "@/shared/ui";
 import { AdminFrame } from "../../_components/admin-frame";
+import { adminCard, PageHeader } from "../../_components/admin-ui";
 import { LoginForm } from "../../_components/login-form";
 import { signInAction } from "../../_lib/actions";
 import { loadAccess } from "../../_lib/request";
@@ -24,13 +24,12 @@ export default async function AdminLoginPage() {
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
   const copy = dict.admin.login;
   return (
-    <AdminFrame locale={locale} dict={dict}>
+    <AdminFrame locale={locale} dict={dict} variant="simple">
       <Suspense fallback={null}>
         <SkipWhenSignedIn />
       </Suspense>
-      <div className="mx-auto w-full max-w-md">
-        <Heading as="h1">{copy.title}</Heading>
-        <p className="mt-3 text-muted">{copy.intro}</p>
+      <div className={`${adminCard} mx-auto w-full max-w-md px-5 py-8 sm:px-10 sm:py-10`}>
+        <PageHeader eyebrow={dict.admin.title} title={copy.title} intro={copy.intro} />
         <LoginForm action={signInAction} locale={locale} copy={copy} />
       </div>
     </AdminFrame>

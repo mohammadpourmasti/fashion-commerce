@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ComponentProps } from "react";
 import { cn } from "@/shared/lib/cn";
 
-type Variant = "primary" | "secondary" | "quiet";
+type Variant = "primary" | "wine" | "secondary" | "inverse" | "quiet";
 type Size = "md" | "lg";
 
 const base =
@@ -10,7 +10,9 @@ const base =
 
 const variants: Record<Variant, string> = {
   primary: "bg-espresso text-ivory hover:bg-espresso-soft",
+  wine: "bg-wine text-ivory hover:bg-wine-deep",
   secondary: "border border-espresso text-espresso hover:bg-espresso hover:text-ivory",
+  inverse: "border border-ivory/60 text-ivory hover:bg-ivory hover:text-wine", // on wine and plum surfaces
   quiet: "link-underline px-0! text-espresso",
 };
 

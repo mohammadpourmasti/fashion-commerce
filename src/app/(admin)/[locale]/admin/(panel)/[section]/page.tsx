@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { demoStoreEnabled } from "@/app/[locale]/_components/shop/demo-enabled";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
 import { ButtonLink } from "@/shared/ui";
 import { AdminFrame } from "../../_components/admin-frame";
 import { AdminLoading } from "../../_components/admin-loading";
 import { AdminState } from "../../_components/admin-state";
 import { AdminUnavailable } from "../../_components/admin-unavailable";
+import { SampleProducts } from "../../_components/sample-products";
 import { authorizeSection, loadAccess, requireStaff } from "../../_lib/request";
 
 type Params = PageProps<"/[locale]/admin/[section]">["params"];
@@ -25,7 +27,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 async function Section({ params }: { params: Params }) {
   const [{ section: key }, locale, dict, access] = await Promise.all([params, getLocale(), getDictionary(), requireStaff()]);
   const copy = dict.admin;
-  const back = <ButtonLink href={`/${locale}/admin`} prefetch={false} variant="secondary">{copy.backToOverview}</ButtonLink>;
+  const back = <ButtonLink href={`/${locale}/admin`} prefetch={false} variant="secondary" className="rounded-control">{copy.backToOverview}</ButtonLink>;
   if (!access) {
     return (
       <AdminFrame locale={locale} dict={dict}>
@@ -50,9 +52,11 @@ async function Section({ params }: { params: Params }) {
       </AdminFrame>
     );
   }
+  const samples = result.section.key === "products" && demoStoreEnabled();
   return (
     <AdminFrame locale={locale} dict={dict} access={access} current={result.section.key}>
-      <AdminState title={copy.sections[result.section.key]} status={copy.pending.title} body={copy.pending.body} action={back} />
+      <AdminState title={copy.sections[result.section.key]} status={copy.pending.title} body={copy.pending.body} action={back} compact={samples} />
+      {samples ? <SampleProducts locale={locale} dict={dict} /> : null}
     </AdminFrame>
   );
 }

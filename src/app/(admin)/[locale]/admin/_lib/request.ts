@@ -53,7 +53,11 @@ export interface StaffAccess {
 
 type Loaded = { readonly status: "staff"; readonly access: StaffAccess } | { readonly status: "anonymous" | "unavailable" };
 
-/** Once per request. Fails closed: when access cannot be checked, nothing is shown. */
+/**
+ * Once per request. Fails closed: when access cannot be checked, nothing is shown.
+ * For reading only (renders and metadata). A Server Action that changes something must not use this
+ * or `requireStaff`: they accept a session token that was replaced moments ago (ADR-039).
+ */
 export const loadAccess = cache(async (): Promise<Loaded> => {
   // Never during prerendering. Outside the try block, because Next.js signals through what it throws.
   await connection();

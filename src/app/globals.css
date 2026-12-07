@@ -295,6 +295,67 @@
     animation: hero-zoom 9s linear both;
   }
 
+  /* Command Center side panel: a deep wine surface, the burgundy of the accessories campaign, with
+   * a soft plum glow. Only wine, wine-deep and plum, so ivory and champagne-soft text keep AA. */
+  .admin-rail {
+    background-color: var(--color-wine);
+    background-image:
+      radial-gradient(130% 55% at 100% 0%, color-mix(in srgb, var(--color-plum) 50%, transparent), transparent 70%),
+      radial-gradient(100% 55% at 0% 100%, var(--color-wine-deep), transparent 75%);
+    color: var(--color-ivory);
+    box-shadow: 0 22px 44px -24px color-mix(in srgb, var(--color-wine) 80%, transparent);
+  }
+
+  /* The default espresso outline cannot be seen on wine. */
+  .admin-rail :focus-visible {
+    outline-color: var(--color-ivory);
+  }
+
+  /* The current language: ivory and champagne-soft alone are too alike to tell apart. */
+  .admin-rail [aria-current="true"],
+  .admin-bar [aria-current="true"] {
+    text-decoration: underline;
+    text-underline-offset: 0.4em;
+  }
+
+  /* Overview cards: marbled clouds of colour over white, with a shadow in the same colour. Each tint
+   * is checked for text contrast by palette-contrast.test.ts. */
+  .admin-wash {
+    --wash-a: var(--color-wine);
+    --wash-b: var(--color-champagne);
+    background-color: var(--color-white);
+    background-image:
+      radial-gradient(80% 70% at 100% 0%, color-mix(in srgb, var(--wash-a) 32%, transparent), transparent 70%),
+      radial-gradient(70% 75% at 0% 100%, color-mix(in srgb, var(--wash-b) 32%, transparent), transparent 72%),
+      radial-gradient(38% 45% at 58% 72%, color-mix(in srgb, var(--wash-a) 12%, transparent), transparent 75%),
+      radial-gradient(45% 38% at 30% 12%, color-mix(in srgb, var(--wash-b) 16%, transparent), transparent 75%);
+    box-shadow: 0 16px 32px -20px color-mix(in srgb, var(--wash-a) 60%, transparent);
+  }
+
+  .admin-wash:hover {
+    box-shadow: 0 22px 40px -20px color-mix(in srgb, var(--wash-a) 85%, transparent);
+  }
+
+  .admin-wash[data-tone="plum"] {
+    --wash-a: var(--color-plum);
+    --wash-b: var(--color-champagne-soft);
+  }
+
+  .admin-wash[data-tone="champagne"] {
+    --wash-a: var(--color-champagne);
+    --wash-b: var(--color-wine);
+  }
+
+  .admin-wash[data-tone="rose"] {
+    --wash-a: var(--color-danger);
+    --wash-b: var(--color-champagne);
+  }
+
+  .admin-wash[data-tone="stone"] {
+    --wash-a: var(--color-stone);
+    --wash-b: var(--color-champagne);
+  }
+
   /* Eyebrow with a short leading rule in the label's own colour (decorative). */
   .eyebrow-rule {
     display: inline-flex;

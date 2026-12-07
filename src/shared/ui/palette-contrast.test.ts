@@ -105,6 +105,22 @@ describe("brand palette (ADR-033)", () => {
     expect(contrast(token(foreground), token(background))).toBeGreaterThanOrEqual(minimum);
   });
 
+  // The admin's overview cards lay tints of these over white (.admin-wash). The two strong clouds sit
+  // in opposite corners and meet only where both have nearly faded, so the strongest tint in the
+  // stylesheet plus ten points is a safe stand-in for the darkest spot behind text.
+  // Only the clouds themselves: the box shadows use stronger tints, but no text sits on them.
+  const washTints = [...css.matchAll(/radial-gradient\([^\n]*var\(--wash-[ab]\) (\d+)%, transparent\)/g)].map((match) => Number(match[1]));
+  const washPeak = (Math.max(...washTints) + 10) / 100;
+
+  it.each(["wine", "plum", "champagne", "champagne-soft", "danger", "stone"])("keeps card text readable on a wash of %s", (name) => {
+    expect(washTints.length).toBeGreaterThan(0);
+    const mixed = `#${[1, 3, 5]
+      .map((i) => Math.round(washPeak * Number.parseInt(token(name).slice(i, i + 2), 16) + (1 - washPeak) * 255).toString(16).padStart(2, "0"))
+      .join("")}`;
+    expect(contrast(token("espresso-soft"), mixed)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token("espresso"), mixed)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it("keeps champagne decorative on light grounds (below the text threshold)", () => {
     expect(contrast(token("champagne"), token("ivory"))).toBeLessThan(3);
   });

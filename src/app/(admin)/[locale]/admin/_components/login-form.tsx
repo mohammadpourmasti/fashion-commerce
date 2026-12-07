@@ -6,7 +6,7 @@ import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { INITIAL_LOGIN_STATE, loginMessage, type LoginState } from "../_lib/login-state";
 import { SubmitButton } from "./submit-button";
 
-const field = "mt-2 block h-12 w-full border border-stone bg-white px-4 text-start text-base text-espresso aria-invalid:border-danger";
+const field = "mt-2 block h-12 w-full rounded-control border border-stone bg-white px-4 text-start text-base text-espresso aria-invalid:border-danger";
 
 /** Email and password. A browser without JavaScript can post it too, but the panel itself needs JavaScript. */
 export function LoginForm({ action, locale, copy }: { action: (state: LoginState, form: FormData) => Promise<LoginState>; locale: Locale; copy: Dictionary["admin"]["login"] }) {
@@ -24,7 +24,7 @@ export function LoginForm({ action, locale, copy }: { action: (state: LoginState
     <form action={submit} className="mt-8 space-y-5">
       <input type="hidden" name="locale" value={locale} />
       {message ? (
-        <p ref={alert} id="login-message" role="alert" tabIndex={-1} className="border-s-2 border-danger bg-white px-4 py-3 text-sm text-danger">
+        <p ref={alert} id="login-message" role="alert" tabIndex={-1} className="rounded-control border border-danger bg-white px-4 py-3 text-sm text-danger">
           {message}
         </p>
       ) : null}
@@ -61,7 +61,7 @@ export function LoginForm({ action, locale, copy }: { action: (state: LoginState
           className={field}
         />
       </div>
-      <SubmitButton label={copy.submit} pendingLabel={copy.submitting} className="w-full" />
+      <SubmitButton label={copy.submit} pendingLabel={copy.submitting} variant="wine" className="w-full" />
     </form>
   );
 }

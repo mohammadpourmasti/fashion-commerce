@@ -717,12 +717,12 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - *The policy has no nonce*, so it allows inline scripts and does not stop an injected one; React's escaping does. A nonce has to be created in `src/proxy.ts`. Add it before the panel edits rich content.
 - *The client address is unknown* (`ip: null`). `X-Forwarded-For` can be forged, and trusting it would let an attacker avoid the throttle. All failures for one account therefore share one counter, so someone who knows a staff email can keep delaying that account's sign-in (up to 15 minutes each time, never a hard lock). Before production, configure a trusted reverse proxy that overwrites the address header, and read the address from it. Until then nothing limits attempts across many accounts (password spraying, and the CPU time of hashing), so the proxy also needs its own rate limit on the sign-in page.
 - *No second factor yet.* Decide on one before the panel is public.
-- *A page load during a renewal.* A request sent with the old token just before the renewal finishes can arrive after it. That load goes to the sign-in page and from there to the overview, because the browser is signed in, so the page being opened is lost. Nothing can be typed in the panel yet. Fix this (for example with a short grace period for the old token) before stage 2 adds forms.
+- *A page load during a renewal.* A request sent with the old token just before the renewal finishes can arrive after it, and the page being opened was lost. Fixed by ADR-039.
 - *No staff tools yet.* No screen or command creates another staff account or assigns a role; only identity's services do. Until those tools exist, only the owner can use the panel.
 - Building the menu runs one permission query per section. Combine them if the list grows.
 - Several instances behind one load balancer need the same `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` and `AUTH_SECRET`, and the proxy must pass the original `Host` or `X-Forwarded-Host`.
 - `identity.purge()` still has no scheduler, so expired sessions stay in the table. They are never accepted.
-- CI's end-to-end job has no database: it checks that the admin fails closed, and the integration tests cover sign-in, rotation and roles. The browser tests that sign in run only with a prepared throwaway database (see the development guide).
+- CI's first end-to-end run has no database, so it checks that the admin fails closed. The browser tests that sign in run in their own job (ADR-039).
 
 ## ADR-038 — Only a real choice saves the language
 
@@ -743,3 +743,41 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Back or Forward changes the saved language only if the browser requests the page again. Client navigations after that do not change it either. Nor does a page rendered by the browser in advance, or any client navigation that follows it.
 - A shared cache in front of the application must let page requests reach the proxy, or the choice is not saved.
 - End-to-end tests force the order that caused the problem and check that the server's answer to a switch saves the language for a year.
+
+## ADR-039 — Renewal grace period, the admin's design system and signed-in tests in CI (Command Center, CC-2A)
+
+**Status:** Accepted · 2026-12-03 · adds to ADR-037 · no migration, no dependency
+
+**Context:** A page requested just before a session renewal finished arrived with the old token and was lost (ADR-037). Forms come next, and they would lose what was typed. The panel also looked like a generic dashboard, with a header and menu that took about half of a phone screen, and no browser test in CI signed in.
+
+**Decision:**
+
+- *Grace period.* For 30 seconds (`SESSION_POLICY.replacedGraceMs`) after a renewal, the replaced token still opens pages. It resolves to the session that replaced it, so the actor and the audit trail name the live session. It works only while that session is live and the account is active: sign-out, a password change or disabling the account refuses the old token at once. Only authentication with `rotate: false`, which page renders use, accepts it. Server Actions do not, so the old token can change nothing.
+- *What this adds to a stolen token.* Someone holding the old token could already use it until the renewal; now they can also read pages for 30 seconds after it. Sign-out ends that too.
+- *Shell.* Wide screens have a sidebar with the brand, the sections and the account; narrow ones a top bar whose button opens the same content (`AdminSidebar`). There is one copy of the menu and of the sign-out form at every width. The menu closes with Escape, after following a link, and when Next.js hides the page. The sign-in and error pages have a simple bar instead. A page without access has no button, so nothing depends on it.
+- *Design system.* The store's tokens, with the rounded scale, a `wine` button, champagne hairlines and plum eyebrows. The admin's building blocks are in `_components/admin-ui.tsx`: card, page header and status badge. Tables, form controls, dialogs and a guard for unsaved changes are added with the first screen that needs them (CC-2B).
+- *CI.* `npm run test:e2e:admin` makes a throwaway database and role, creates an owner and a catalog editor with a random password that is never printed, runs the admin browser tests and removes everything. The `admin-e2e` job runs it. The `verify` job still has no database, so the fail-closed tests keep running.
+
+**Consequences:**
+
+- A Server Action sent with the old token during a renewal is still refused. Screens with forms (CC-2B) must keep what was typed and let the person send it again.
+- The sidebar is part of each page, not of a layout, because each page checks its own access (ADR-037).
+- The layout was checked in Chromium only, from 320 to 1280 px. Other browsers, real phones and screen readers were not tested.
+
+## ADR-040 — The Command Center's colour, and sample products in the panel
+
+**Status:** Accepted · 2026-12-04 · adds to ADR-036, ADR-037 and ADR-039 · no migration, no dependency
+
+**Context:** The owner approved the panel's layout and then asked for more life in it: the side panel as a rounded rectangle in the burgundy of the accessories campaign, a soft marbled colour or a coloured shadow on each overview card, and examples of clothes and products like the ones the store shows.
+
+**Decision:**
+
+- *Side panel.* A floating rounded surface in `wine`, with a plum and `wine-deep` glow (`.admin-rail`), at every width. On it text is ivory or champagne-soft, the current section is an ivory pill, focus outlines are ivory and the current language is underlined. `Button` has an `inverse` variant for such surfaces. The sign-in and error pages keep their light header.
+- *Overview cards.* White with soft clouds of one or two brand colours and a shadow in the same colour (`.admin-wash`). Colour is decoration only and carries no meaning. A contrast test covers the text over the strongest tint.
+- *Sample products.* Under "not built yet", the Products section lists the demo catalogue of ADR-036 by collection, drawn as the shop draws it (`ProductArt`), read-only and labelled as samples. It is rendered on the server, only for someone who may open the section, and only where the demo storefront is allowed (development and the private preview). Production shows nothing of it, as before. This narrows ADR-037's "no sample figures": sample products may be listed, but still no counts, sales or stock.
+
+**Consequences:**
+
+- The product tools do not exist yet; the list is replaced by the real catalogue when they are built.
+- `next start` without `APP_ENV` is production, so the sample list is seen with `next dev` or in the private preview.
+- Checked in Chromium only.

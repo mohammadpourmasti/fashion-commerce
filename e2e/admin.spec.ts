@@ -6,8 +6,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * The first group needs no database: it proves the admin fails closed. The second signs in for
  * real and runs only when the server has a prepared database and these are set:
  *   E2E_OWNER_EMAIL, E2E_EDITOR_EMAIL (a catalog_editor), E2E_STAFF_PASSWORD (both accounts).
- * Use a throwaway database. CI's e2e job has none, so it skips this group; the same rules are
- * covered there by the integration tests of src/composition.
+ * `npm run test:e2e:admin` prepares a throwaway database and sets them (CI's admin-e2e job does
+ * this). CI's other e2e run has no database: it skips the second group and runs the first.
  */
 const owner = process.env.E2E_OWNER_EMAIL;
 const editor = process.env.E2E_EDITOR_EMAIL;
@@ -18,8 +18,8 @@ const hasDatabase = Boolean(owner && editor && password);
 const PAGE_AND_NAVIGATION: Record<string, string>[] = [{}, { RSC: "1" }];
 
 const copy = {
-  fa: { dir: "rtl", signIn: "ورود کارکنان", email: "ایمیل", password: "گذرواژه", submit: "ورود", overview: "نمای کلی", menu: "بخش‌های مرکز فرماندهی", products: "محصولات", unavailable: "مرکز فرماندهی در حال حاضر در دسترس نیست." },
-  en: { dir: "ltr", signIn: "Staff sign-in", email: "Email", password: "Password", submit: "Sign in", overview: "Overview", menu: "Command Center sections", products: "Products", unavailable: "The Command Center is not available right now." },
+  fa: { dir: "rtl", signIn: "ورود کارکنان", email: "ایمیل", password: "گذرواژه", submit: "ورود", toggle: "فهرست", overview: "نمای کلی", menu: "بخش‌های مرکز فرماندهی", products: "محصولات", unavailable: "مرکز فرماندهی در حال حاضر در دسترس نیست." },
+  en: { dir: "ltr", signIn: "Staff sign-in", email: "Email", password: "Password", submit: "Sign in", toggle: "Menu", overview: "Overview", menu: "Command Center sections", products: "Products", unavailable: "The Command Center is not available right now." },
 } as const;
 
 async function signIn(page: Page, email: string, secret: string, locale: "fa" | "en" = "en") {
@@ -57,6 +57,8 @@ test.describe("admin without a database", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy[locale].signIn);
       await expect(page.getByLabel(copy[locale].password)).toHaveAttribute("type", "password");
       await expect(page.locator('a[href$="/cart"]')).toHaveCount(0);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
     });
   }
@@ -133,6 +135,56 @@ test.describe("admin with a prepared database", () => {
     });
   }
 
+  for (const locale of ["fa", "en"] as const) {
+    test(`fits narrow and wide screens in ${locale}, with the menu behind a button on narrow ones`, async ({ page }) => {
+      const text = copy[locale];
+      await page.setViewportSize({ width: 320, height: 640 });
+      await signIn(page, owner!, password!, locale);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
+
+      const menu = page.getByRole("navigation", { name: text.menu });
+      const toggle = page.getByRole("button", { name: text.toggle });
+      await expect(menu).toBeHidden();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await toggle.click();
+      await expect(menu).toBeVisible();
+      await expect(page.locator("header form button:visible")).toBeVisible();
+      // Escape closes it and gives the focus back.
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(toggle).toBeFocused();
+
+      await toggle.click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "open menu").toBe(0);
+      // Following the link of the page already shown closes the menu and keeps the focus in the header.
+      await menu.getByRole("link", { name: text.overview }).press("Enter");
+      await expect(menu).toBeHidden();
+      await expect(toggle).toBeFocused();
+
+      await toggle.click();
+      await menu.getByRole("link", { name: text.products }).click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin/products$`));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(text.products);
+      await expect(menu).toBeHidden();
+      // The page that was left is kept but hidden; its menu must come back closed.
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
+      await expect(menu).toBeHidden();
+
+      for (const width of [320, 768, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const path of [`/${locale}/admin`, `/${locale}/admin/taxonomy`]) {
+          await page.goto(path);
+          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} at ${width}`).toBe(0);
+        }
+      }
+      await expect(menu).toBeVisible();
+      await expect(toggle).toBeHidden();
+    });
+  }
+
   test("shows an editor only their sections, and refuses the others by address", async ({ page }) => {
     await signIn(page, editor!, password!);
     const menu = page.getByRole("navigation", { name: "Command Center sections" });
@@ -146,6 +198,11 @@ test.describe("admin with a prepared database", () => {
       await expect(menu.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
       await expect(page).toHaveTitle(`${name} — Command Center`);
     }
+    // The server under test is a production one, so it shows no sample products (ADR-036).
+    await menu.getByRole("link", { name: "Products" }).click();
+    await expect(page.getByRole("region", { name: "Products", exact: true })).toBeVisible();
+    await expect(page.locator("main:visible")).not.toContainText("Ava tailored blazer");
+    await expect(page.getByRole("heading", { name: "Sample products" })).toHaveCount(0);
 
     for (const path of ["staff", "audit", "taxonomy"]) {
       await page.goto(`/en/admin/${path}`);

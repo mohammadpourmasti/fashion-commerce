@@ -8,7 +8,7 @@ import { AdminFrame } from "./admin-frame";
 export async function AdminLoading() {
   const [locale, dict] = await Promise.all([getLocale(), getDictionary()]);
   return (
-    <AdminFrame locale={locale} dict={dict}>
+    <AdminFrame locale={locale} dict={dict} busy>
       <p role="status" className="text-muted">{dict.admin.loading}</p>
       <noscript>
         <p className="mt-4 max-w-prose">{dict.admin.needsJavaScript}</p>

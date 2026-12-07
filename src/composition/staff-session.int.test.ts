@@ -290,6 +290,9 @@ describe("session renewal", () => {
     advance(2 * HOUR);
     const renewed = await renewSession(identity, SITE, facts(token));
     expect(renewed).toMatchObject({ name: "__Host-session", options: { httpOnly: true, secure: true, maxAge: 7 * 24 * 3600 - 2 * 3600 } });
+    // The old token can change nothing any more. A render is the one exception, and only briefly.
+    expect((await identity.authenticate(facts(token))).context.actor.kind).toBe("anonymous");
+    advance(31_000);
     expect((await render(token)).context.actor.kind).toBe("anonymous");
     expect(await render(renewed!.value)).toMatchObject({ rotationDue: false, context: { actor: { kind: "user" } } });
     expect(await rows("SELECT expires_at FROM sessions WHERE revoked_at IS NULL")).toEqual([before]);
@@ -311,6 +314,74 @@ describe("session renewal", () => {
     const written = results.filter((cookie) => cookie !== null);
     expect(written).toHaveLength(1);
     expect((await render(written[0]!.value)).context.actor.kind).toBe("user");
+  });
+});
+
+describe("a page requested while the session was being renewed", () => {
+  /** Signs in, lets the session fall due and renews it: `old` is what the page in flight carries. */
+  async function renewedSession(email = OWNER) {
+    const old = await tokenFor(email);
+    advance(HOUR + 1);
+    const renewed = await renewSession(identity, SITE, facts(old));
+    return { old, fresh: renewed!.value };
+  }
+  const kindOf = async (token: string) => (await render(token)).context.actor.kind;
+
+  it("still opens, as the same person on the new session, and writes no cookie", async () => {
+    const { old, fresh } = await renewedSession();
+    advance(29_000);
+    const late = await render(old);
+    const current = await render(fresh);
+    expect(late.context.actor).toEqual(current.context.actor);
+    expect(late).toMatchObject({ rotationDue: false, rotatedCookie: null, setCookies: [] });
+    expect(await rows("SELECT count(*)::int AS live FROM sessions WHERE revoked_at IS NULL")).toEqual([{ live: 1 }]);
+  });
+
+  it("is refused from the end of the grace period", async () => {
+    const { old, fresh } = await renewedSession();
+    advance(30_000);
+    expect(await kindOf(old)).toBe("anonymous");
+    expect(await kindOf(fresh)).toBe("user");
+  });
+
+  it("is never accepted by a request that may change something", async () => {
+    const { old } = await renewedSession();
+    expect((await identity.authenticate(facts(old))).context.actor.kind).toBe("anonymous");
+  });
+
+  it("is refused as soon as the person signs out, also when they sign out with the old token", async () => {
+    for (const presented of ["old", "fresh"] as const) {
+      const session = await renewedSession();
+      await signOut(identity, SITE, facts(session[presented]));
+      expect(await kindOf(session.old), presented).toBe("anonymous");
+    }
+  });
+
+  it("is refused as soon as the account is disabled", async () => {
+    const email = "leaver@example.com";
+    const owner = (await render(await tokenFor())).context;
+    const created = await identity.users.createUser(owner, { email, password: PASSWORD });
+    if (!created.ok) throw new Error(created.error.code);
+    const { old } = await renewedSession(email);
+    expect(await kindOf(old)).toBe("user");
+    await identity.users.setUserStatus((await render(await tokenFor())).context, { userId: created.userId, status: "disabled" });
+    expect(await kindOf(old)).toBe("anonymous");
+  });
+
+  it("is refused as soon as the password is changed from the session that replaced it", async () => {
+    const { old, fresh } = await renewedSession();
+    const current = (await render(fresh)).context;
+    await identity.users.changePassword(current, { currentPassword: PASSWORD, newPassword: "another long passphrase entirely" });
+    expect(await kindOf(old)).toBe("anonymous");
+    expect(await kindOf(fresh)).toBe("user");
+    await identity.users.changePassword(current, { currentPassword: "another long passphrase entirely", newPassword: PASSWORD });
+  });
+
+  it("is refused as soon as a password change ends the session that replaced it", async () => {
+    const { old } = await renewedSession();
+    const elsewhere = (await render(await tokenFor())).context;
+    await identity.users.changePassword(elsewhere, { currentPassword: PASSWORD, newPassword: "another long passphrase entirely" });
+    expect(await kindOf(old)).toBe("anonymous");
   });
 });
 

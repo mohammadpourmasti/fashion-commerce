@@ -1,4 +1,5 @@
 import type { Dictionary } from "@/shared/i18n/dictionaries";
+import { cn } from "@/shared/lib/cn";
 import { buttonClasses } from "@/shared/ui";
 import { AdminState } from "./admin-state";
 
@@ -10,7 +11,7 @@ export function AdminUnavailable({ dict }: { dict: Dictionary }) {
       title={copy.title}
       body={copy.body}
       action={
-        <a href="" className={buttonClasses()}>
+        <a href="" className={cn(buttonClasses({ variant: "wine" }), "rounded-control")}>
           {dict.errors.retry}
         </a>
       }

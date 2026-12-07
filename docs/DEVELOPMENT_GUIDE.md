@@ -35,6 +35,7 @@ npm run dev                    # http://localhost:3000 → redirects to /fa or /
 | `npm run identity:create-admin` | Create the first owner (interactive) and synchronise permissions and roles; see "Identity & access" |
 | `npm run identity:sync` | Make the database's permissions and system roles match the code; run after a deployment that changes them |
 | `npm run test:e2e` | Playwright end-to-end tests against the production build (run `npm run build` first) |
+| `npm run test:e2e:admin` | Signed-in admin browser tests on a throwaway database (needs `TEST_DATABASE_URL` and a build) |
 | `npm run check:demo-leak` | Scans the browser-reachable files of the last build (`.next/static` and the prerendered `.next/server/app` output) for sample-catalogue data (ADR-036); pass a URL (`npx tsx scripts/check-demo-leak.ts http://localhost:3100`) to also check a running `next start` of that build |
 | `npm run check` | lint + typecheck + unit tests + `db:check` + build + `check:demo-leak` — run before every commit |
 
@@ -96,6 +97,12 @@ versions (`proxy.ts` instead of `middleware.ts`, `retry` in error boundaries,
 - Amounts are integers in minor units. Never use floats for prices.
 
 ## Design system
+
+The Command Center uses the same tokens. Its shell and building blocks are in
+`src/app/(admin)/[locale]/admin/_components` (`admin-frame`, `admin-sidebar`,
+`admin-ui`); use them for new admin screens (ADR-039). The wine side panel and the overview's
+colour washes are `.admin-rail` and `.admin-wash` in `globals.css`; the Products
+section shows the demo catalogue where the demo storefront is allowed (ADR-040).
 
 Tokens live in `src/app/globals.css` (`@theme`). Tailwind's default colour
 palette is removed — only brand tokens are available.
@@ -266,6 +273,11 @@ throwaway local-PostgreSQL development URL.
   server. Use a throwaway database with throwaway accounts, never real ones:
   traces of failed tests can contain the password. Without these variables the
   group is skipped and the fail-closed tests run instead.
+- The easiest way to run that group is `npm run test:e2e:admin` (after
+  `npm run build`, with `TEST_DATABASE_URL` set). It creates a throwaway
+  database and accounts, runs `admin.spec.ts` and removes them again (ADR-039).
+  Set `TEST_DATABASE_URL` in the shell; the script does not read `.env.local`.
+  If you interrupt it, its `fc_test_*` database and `fc_app_*` role stay.
 - The two localized-404 tests are `test.fixme`: `app/[locale]/not-found.tsx`
   renders only when a route under `[locale]` calls `notFound()`, which nothing
   does yet. Unknown URLs currently show the global bilingual 404 (tested).
@@ -276,8 +288,8 @@ throwaway local-PostgreSQL development URL.
 `.github/workflows/ci.yml` runs on pushes to `main`/`master` and on pull
 requests: `npm ci` → lint → typecheck → unit tests → `db:check` → production
 build → demo-catalogue leak scan (`check:demo-leak`, ADR-036) → Playwright;
-separate jobs run the PostgreSQL integration tests (`test:db`) and
-`docker build`. The leak scan fails the job if sample-catalogue data appears in
+separate jobs run the PostgreSQL integration tests (`test:db`), the signed-in
+admin browser tests (`test:e2e:admin`) and `docker build`. The leak scan fails the job if sample-catalogue data appears in
 the build's browser-reachable output. Playwright runs after the build because
 it serves that build. The build downloads Google Fonts (ADR-005), so runners
 need network access.

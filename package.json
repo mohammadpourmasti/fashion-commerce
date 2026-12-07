@@ -12,6 +12,7 @@
     "test:watch": "vitest --project unit",
     "test:db": "vitest run --project integration",
     "test:e2e": "playwright test",
+    "test:e2e:admin": "tsx scripts/e2e-admin.ts",
     "db:check": "tsx scripts/check-migrations.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/db-migrate.ts up",
