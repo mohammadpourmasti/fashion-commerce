@@ -292,6 +292,63 @@ test.describe("admin with a prepared database", () => {
     });
   }
 
+  test("lets the owner build the store's structure: categories, colours, sizes and brands", async ({ page }) => {
+    await signIn(page, owner!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    await page.goto("/en/admin/taxonomy");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Categories and attributes");
+    const unique = Date.now().toString(36);
+
+    async function add(panel: string, fields: Record<string, string>) {
+      const form = page.getByRole("region", { name: panel, exact: true }).locator("form").last();
+      for (const [name, value] of Object.entries(fields)) await form.locator(`[name="${name}"]`).fill(value);
+      await form.getByRole("button").click();
+      await expect(form.getByRole("status")).toHaveText("Added.");
+    }
+
+    await add("Categories", { nameFa: `پالتو ${unique}`, nameEn: `Coats ${unique}` });
+    await add("Colours", { nameFa: `زرشکی ${unique}`, nameEn: `Wine ${unique}`, swatch: "#6b252d" });
+    await add("Sizes", { nameFa: `L-${unique}` });
+    await add("Sizes", { nameFa: `M-${unique}` });
+    await add("Brands", { nameFa: `آونور ${unique}` });
+    const categories = page.getByRole("region", { name: "Categories", exact: true });
+    const sizes = page.getByRole("region", { name: "Sizes", exact: true });
+    await expect(categories).toContainText(`Coats ${unique}`);
+    await expect(page.getByRole("region", { name: "Colours", exact: true })).toContainText(`Wine ${unique}`);
+
+    // A size name may appear once per list; the second one is refused with a sentence, not added.
+    const addSize = sizes.locator("form").last();
+    await addSize.locator('[name="nameFa"]').fill(`m-${unique}`);
+    await addSize.getByRole("button").click();
+    await expect(addSize.getByRole("alert")).toContainText("This list already has a choice with this name.");
+
+    // Sizes can be put in the order shoppers should see: M moves above L.
+    const sizeNames = () => sizes.locator("li > div > span.font-medium").allInnerTexts();
+    await sizes.locator("li").filter({ hasText: `M-${unique}` }).getByRole("button", { name: /^Move up/ }).click();
+    await expect.poll(async () => (await sizeNames()).filter((n) => n.endsWith(unique))).toEqual([`M-${unique}`, `L-${unique}`]);
+
+    // A Persian name is required; the browser says so before anything is sent.
+    const form = categories.locator("form").last();
+    await form.locator('[name="nameEn"]').fill("Only English");
+    await form.getByRole("button").click();
+    expect(await form.locator('[name="nameFa"]').evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
+
+    // Renaming keeps the item and shows the new name.
+    const row = () => categories.locator("li").filter({ hasText: `${unique}` }).first();
+    await row().locator("summary").click();
+    await row().locator('details [name="nameEn"]').fill(`Outerwear ${unique}`);
+    await row().locator("details").getByRole("button").click();
+    await expect(row().locator("details").getByRole("status")).toHaveText("Saved.");
+    await expect(categories).toContainText(`Outerwear ${unique}`);
+
+    // Archiving keeps the item, with an "Archived" badge, and restoring brings it back.
+    await row().getByRole("button", { name: /^Archive/ }).click();
+    await expect(row().locator("span", { hasText: /^Archived$/ })).toBeVisible();
+    await row().getByRole("button", { name: /^Restore/ }).click();
+    await expect(row().getByRole("button", { name: /^Archive/ })).toBeVisible();
+    await expect(row().locator("span", { hasText: /^Archived$/ })).toHaveCount(0);
+  });
+
   test("refuses a wrong password with the same message as an unknown account", async ({ page }) => {
     for (const email of [editor!, "nobody@example.com"]) {
       await signIn(page, email, "definitely the wrong one");

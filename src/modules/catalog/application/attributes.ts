@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 
 import { runInTransaction } from "@/shared/db/transaction";
 import type { RequestContext } from "@/shared/kernel/authorization";
@@ -11,7 +11,7 @@ import { parseTranslations, type Translation, type TranslationInput } from "../d
 import { CATALOG_PERMISSIONS } from "../domain/permissions";
 import { attributes, attributeTranslations, attributeValues, attributeValueTranslations, productAttributeValues } from "../infrastructure/schema";
 
-import { mapUniqueViolations, notFound, replaceTranslations, requireRequiredLocale, type CatalogDeps, type CatalogResult, type TranslationTable } from "./support";
+import { mapUniqueViolations, notFound, replaceTranslations, requireRequiredLocale, type CatalogDeps, type CatalogResult, type Db, type TranslationTable } from "./support";
 
 export interface AttributeValueView {
   readonly id: string;
@@ -50,6 +50,31 @@ const LABELS: TranslationTable = {
   row: (valueId, t) => ({ valueId, locale: t.locale, label: t.name }),
   updates: [["label", "label"]],
 };
+
+/**
+ * Two choices of one list may not share a label in the same language, ignoring case ("M" and "m"):
+ * a shopper could not tell them apart. Archived choices count too, since they can be restored.
+ */
+async function labelIssues(db: Db, attributeId: string, labels: readonly Translation[], exceptValueId: string | null): Promise<CatalogIssue[]> {
+  const issues: CatalogIssue[] = [];
+  for (const t of labels) {
+    const [clash] = await db
+      .select({ id: attributeValues.id })
+      .from(attributeValueTranslations)
+      .innerJoin(attributeValues, eq(attributeValues.id, attributeValueTranslations.valueId))
+      .where(
+        and(
+          eq(attributeValues.attributeId, attributeId),
+          eq(attributeValueTranslations.locale, t.locale),
+          sql`lower(${attributeValueTranslations.label}) = lower(${t.name})`,
+          exceptValueId ? ne(attributeValues.id, exceptValueId) : undefined,
+        ),
+      )
+      .limit(1);
+    if (clash) issues.push(issue("duplicate_label", `translations.${t.locale}.name`));
+  }
+  return issues;
+}
 
 function parseContent(kind: "attribute" | "value", translations: readonly TranslationInput[]): CatalogResult<Translation[]> {
   const parsed = parseTranslations(kind, translations);
@@ -172,7 +197,8 @@ export function createAttributeService({ pool, now }: CatalogDeps) {
 
       return mapUniqueViolations(() =>
         runInTransaction(pool, async (tx) => {
-          const [attribute] = await tx.db.select().from(attributes).where(eq(attributes.id, input.attributeId)).for("share").limit(1);
+          // FOR UPDATE: new values of one list are added one at a time, so the name check and the next position cannot race.
+          const [attribute] = await tx.db.select().from(attributes).where(eq(attributes.id, input.attributeId)).for("update").limit(1);
           if (!attribute) return notFound("attributeId");
           if (attribute.valueType !== "select") return invalid([issue("attribute_type_mismatch", "attributeId", { expected: "select" })]);
           if (attribute.status !== "active") return invalid([issue("attribute_archived", "attributeId")]);
@@ -182,6 +208,8 @@ export function createAttributeService({ pool, now }: CatalogDeps) {
             .where(and(eq(attributeValues.attributeId, attribute.id), eq(attributeValues.key, key.value)))
             .limit(1);
           if (existing) return invalid([issue("key_taken", "key")]);
+          const duplicates = await labelIssues(tx.db, attribute.id, content.value, null);
+          if (duplicates.length > 0) return invalid(duplicates);
           const [next] = await tx.db
             .select({ n: sql<number>`coalesce(max(${attributeValues.position}), -1) + 1` })
             .from(attributeValues)
@@ -212,7 +240,13 @@ export function createAttributeService({ pool, now }: CatalogDeps) {
       return runInTransaction(pool, async (tx) => {
         const [row] = await tx.db.select().from(attributeValues).where(eq(attributeValues.id, input.valueId)).for("update").limit(1);
         if (!row) return notFound("valueId");
-        if (content?.ok) await replaceTranslations(tx.db, LABELS, row.id, content.value);
+        if (content?.ok) {
+          // Renames in one list wait for each other, so two cannot take the same name at once.
+          await tx.db.select({ id: attributes.id }).from(attributes).where(eq(attributes.id, row.attributeId)).for("update");
+          const duplicates = await labelIssues(tx.db, row.attributeId, content.value, row.id);
+          if (duplicates.length > 0) return invalid(duplicates);
+          await replaceTranslations(tx.db, LABELS, row.id, content.value);
+        }
         await tx.db
           .update(attributeValues)
           .set({ swatchHex: swatch?.ok ? swatch.value : row.swatchHex, updatedAt: now() })

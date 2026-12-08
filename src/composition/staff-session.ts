@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { checkCsrf, type Identity, type SessionCookieWrite } from "@/modules/identity";
+import type { RequestContext } from "@/shared/kernel/authorization";
 
 /**
  * Staff sign-in, sign-out and session renewal (ADR-037), free of any framework so they can be
@@ -80,4 +81,21 @@ export async function signOut(identity: Identity, siteUrl: string, facts: Reques
 export async function renewSession(identity: Identity, siteUrl: string, facts: RequestFacts): Promise<SessionCookieWrite | null> {
   if (!sameOrigin(facts, siteUrl)) return null;
   return (await identity.authenticate(facts)).rotatedCookie;
+}
+
+export type StaffChange =
+  | { readonly status: "ok"; readonly context: RequestContext; readonly cookie: SessionCookieWrite | null }
+  | { readonly status: "refused" | "anonymous" };
+
+/**
+ * The context for a Server Action that changes something. The request must come from this site,
+ * and the session must be live: a token replaced moments ago is not accepted here (ADR-039). A
+ * renewal due now happens here, and the caller writes the returned cookie. Permissions are checked
+ * by the module service that does the work.
+ */
+export async function authorizeStaffChange(identity: Identity, siteUrl: string, facts: RequestFacts): Promise<StaffChange> {
+  if (!sameOrigin(facts, siteUrl)) return { status: "refused" };
+  const { context, rotatedCookie } = await identity.authenticate({ ...facts, rotate: true });
+  if (context.actor.kind !== "user") return { status: "anonymous" };
+  return { status: "ok", context, cookie: rotatedCookie };
 }

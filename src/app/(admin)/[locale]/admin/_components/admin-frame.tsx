@@ -7,6 +7,7 @@ import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
 import { renewSessionAction, signOutAction } from "../_lib/actions";
 import type { StaffAccess } from "../_lib/request";
+import { ChangeCopyProvider } from "./action-form";
 import { AdminSidebar } from "./admin-sidebar";
 import { SessionRenewal } from "./session-renewal";
 import { SignOutForm } from "./sign-out-form";
@@ -145,7 +146,9 @@ export function AdminFrame({ locale, dict, variant = "panel", access, current, b
           </header>
         )}
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-8 focus:outline-none sm:px-8 lg:px-12 lg:py-12">
-          <div className="max-w-5xl">{children}</div>
+          <div className="max-w-5xl">
+            <ChangeCopyProvider copy={{ failed: copy.changes.failed, unavailable: copy.changes.unavailable }}>{children}</ChangeCopyProvider>
+          </div>
         </main>
       </div>
       {access?.renewalDue ? <SessionRenewal renew={renewSessionAction} /> : null}

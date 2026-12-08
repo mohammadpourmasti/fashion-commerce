@@ -781,3 +781,25 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - The product tools do not exist yet; the list is replaced by the real catalogue when they are built.
 - `next start` without `APP_ENV` is production, so the sample list is seen with `next dev` or in the private preview.
 - Checked in Chromium only.
+
+## ADR-041 — Store management in the Command Center, and the first tool: the store's structure (CC-3A)
+
+**Status:** Accepted · 2026-12-07 · adds to ADR-037 and ADR-039 · no migration, no dependency
+
+**Context:** The owner approved the panel's look and asked for a complete store admin: add images, set prices, sizes and discounts. The catalog services exist (ADR-027 to ADR-031), but nothing in the panel could change data.
+
+**Decision:**
+
+- *Plan (CC-3).* 3A the store's structure (categories, brands, colours, sizes); 3B the product list and editor with variants, prices and stock (needs a migration, approved 2026-12-07); 3C image upload (needs `sharp`, approved 2026-12-07); 3D discounts; 3E the storefront reads real prices, stock, discounts and images; 3F staff, roles and the activity log. Orders and customers come with real checkout and payment.
+- *How a change is made.* Every form in the panel calls a Server Action that goes through `runChange`: the request must come from this site and carry a live session (`authorizeStaffChange`, which never accepts a token replaced moments ago and renews a session that is due), the work runs as that person, the module service checks the permission and validates, problems come back as plain sentences in the form's language, and a success re-renders the page (`refresh()`). Unexpected errors are logged without details.
+- *Forms.* `ActionForm` sends the form without a full page load, keeps what was typed when something is wrong, moves the focus to the problem, and can empty an "add" form after it worked. The panel already needs JavaScript (ADR-037).
+- *Keys.* Staff never type internal keys: `keyFromName` makes one from the English name (or a short prefix for a Persian-only name) with a random suffix. Renaming keeps each language's web address, description and search texts.
+- *Colours and sizes* are the catalog's variant axes of kind colour and size, under the fixed keys `color` and `size`, so the database allows only one of each even when two people add the first colour at once. The list is created the first time a value is added to it; an archived list is reported, never replaced. Two choices of one list may not share a name in the same language, ignoring case (`duplicate_label`).
+- *Order.* Categories (among those with the same parent), colours and sizes have Move up and Move down; shoppers see them in that order. Categories are shown as nested lists, so their structure is also read out.
+
+**Consequences:**
+
+- Renaming does not change web addresses. Choosing a different address and moving a category under another parent are not in the panel yet.
+- Web addresses are unique per language across all categories, so the same name cannot yet be used under two parents (for example a "Dresses" category under both Women and Children). Decide before 3E whether addresses include the parent's.
+- A Server Action in a "use server" file is a public endpoint; helpers that take objects live in plain server modules (`src/composition/catalog.ts`).
+

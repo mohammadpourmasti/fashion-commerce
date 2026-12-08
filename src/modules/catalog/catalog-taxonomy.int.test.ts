@@ -354,6 +354,13 @@ describe("attributes", () => {
       "missing_required_translation",
     ]);
 
+    // A label may appear once per list and language, ignoring case; other lists may reuse it.
+    expect(codes(await catalog.attributes.createValue(manager(), { attributeId: color, key: "black-2", translations: [fa("مشکی")] }))).toEqual(["duplicate_label"]);
+    expect(codes(await catalog.attributes.createValue(manager(), { attributeId: color, key: "red-2", translations: [fa("قرمز تیره"), en("RED")] }))).toEqual(["duplicate_label"]);
+    expect(codes(await catalog.attributes.updateValue(manager(), { valueId: black, translations: [fa("قرمز")] }))).toEqual(["duplicate_label"]);
+    ok(await catalog.attributes.updateValue(manager(), { valueId: black, translations: [fa("مشکی")] })); // its own label is no clash
+    ok(await catalog.attributes.createValue(manager(), { attributeId: material, key: "black", translations: [fa("مشکی")] })); // another list may reuse it
+
     ok(await catalog.attributes.updateValue(manager(), { valueId: red, swatchHex: null, translations: [fa("قرمز روشن")] }));
     expect(ok(await catalog.attributes.reorderValues(manager(), { attributeId: color, orderedIds: [black, red] }))).toEqual({ changed: 2 });
     expect(codes(await catalog.attributes.reorderValues(manager(), { attributeId: color, orderedIds: [black] }))).toEqual(["invalid_order"]);

@@ -42,6 +42,7 @@ export type CatalogIssueCode =
   | "value_archived"
   | "value_not_in_attribute"
   | "duplicate_value"
+  | "duplicate_label"
   | "invalid_number"
   | "missing_text"
   // axes and variants

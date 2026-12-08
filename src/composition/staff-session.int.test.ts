@@ -12,7 +12,7 @@ import { AuthorizationError } from "@/shared/kernel/authorization";
 
 import { ADMIN_SECTIONS, visibleSections } from "./admin-sections";
 import { applicationAuthorization } from "./authorization";
-import { renewSession, signIn, signOut, type RequestFacts } from "./staff-session";
+import { authorizeStaffChange, renewSession, signIn, signOut, type RequestFacts } from "./staff-session";
 
 const SITE = "https://shop.example.com";
 const PASSWORD = "correct horse battery staple";
@@ -314,6 +314,33 @@ describe("session renewal", () => {
     const written = results.filter((cookie) => cookie !== null);
     expect(written).toHaveLength(1);
     expect((await render(written[0]!.value)).context.actor.kind).toBe("user");
+  });
+});
+
+describe("a change made from the panel", () => {
+  it("runs as the signed-in person, and renews a session that is due", async () => {
+    const token = await tokenFor();
+    const fresh = await authorizeStaffChange(identity, SITE, facts(token));
+    expect(fresh).toMatchObject({ status: "ok", cookie: null });
+    advance(HOUR + 1);
+    const due = await authorizeStaffChange(identity, SITE, facts(token));
+    if (due.status !== "ok") throw new Error(due.status);
+    expect(due.context.actor.kind).toBe("user");
+    expect(due.cookie?.value).toBeTruthy();
+    expect(due.cookie?.value).not.toBe(token);
+  });
+
+  it("is refused from another site and for an anonymous visitor", async () => {
+    const token = await tokenFor();
+    expect(await authorizeStaffChange(identity, SITE, facts(token, { origin: "https://evil.example", secFetchSite: "cross-site" }))).toEqual({ status: "refused" });
+    expect(await authorizeStaffChange(identity, SITE, facts(null))).toEqual({ status: "anonymous" });
+  });
+
+  it("never accepts a token that a renewal has just replaced", async () => {
+    const old = await tokenFor();
+    advance(HOUR + 1);
+    await renewSession(identity, SITE, facts(old));
+    expect(await authorizeStaffChange(identity, SITE, facts(old))).toEqual({ status: "anonymous" });
   });
 });
 
