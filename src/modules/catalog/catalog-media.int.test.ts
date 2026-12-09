@@ -183,6 +183,30 @@ describe("asset registration", () => {
   });
 });
 
+describe("listAssets", () => {
+  it("needs catalog:products.read, lists newest first with how many products use each, and clamps the limit", async () => {
+    await expect(catalog.media.listAssets(nobody())).rejects.toBeInstanceOf(AuthorizationError);
+    expect(await catalog.media.listAssets(reader())).toEqual([]);
+    const t = await taxonomy();
+    const first = await asset();
+    clock = new Date("2030-01-02T00:00:00Z");
+    const second = await asset();
+    const a = await newProduct(t);
+    const b = await newProduct(t);
+    ok(await catalog.media.setProductImages(manager(), { productId: a.productId, expectedVersion: a.version, images: [{ assetId: second, view: "front", alt: [] }] }));
+    ok(await catalog.media.setProductImages(manager(), { productId: b.productId, expectedVersion: b.version, images: [{ assetId: second, view: "front", alt: [] }] }));
+    const listed = await catalog.media.listAssets(reader());
+    expect(listed.map((x) => [x.id, x.products])).toEqual([[second, 2], [first, 0]]);
+    expect(listed[0]?.storageKey).toMatch(/^products\//);
+    expect(await catalog.media.listAssets(reader(), { limit: 1 })).toHaveLength(1);
+    expect(await catalog.media.listAssets(reader(), { limit: 0 })).toHaveLength(1);
+    expect(await catalog.media.listAssets(reader(), { limit: -5 })).toHaveLength(1);
+    expect(await catalog.media.listAssets(reader(), { limit: 10_000 })).toHaveLength(2);
+    const images = ok(await catalog.media.listImages(reader(), { productId: a.productId }));
+    expect(images.images[0]?.storageKey).toBe(listed[0]?.storageKey);
+  });
+});
+
 describe("setProductImages", () => {
   it("sets an ordered gallery with views, colour links and alt text; the first image is primary", async () => {
     const t = await taxonomy();

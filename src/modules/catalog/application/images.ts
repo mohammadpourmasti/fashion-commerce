@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, notInArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, notInArray, or } from "drizzle-orm";
 
 import { runInTransaction } from "@/shared/db/transaction";
 import type { RequestContext } from "@/shared/kernel/authorization";
@@ -43,6 +43,8 @@ export interface ProductImageInput {
 export interface ProductImageView {
   readonly id: string;
   readonly assetId: string;
+  /** Where the file is kept (an opaque key; the storage adapter turns it into bytes). */
+  readonly storageKey: string;
   readonly view: string;
   /** 0 is the primary image. */
   readonly position: number;
@@ -105,6 +107,27 @@ export function createMediaService({ pool, now }: CatalogDeps) {
           if (!row) throw new Error("media asset insert returned no row");
           return valid({ assetId: row.id });
         }),
+      );
+    },
+
+    /** Uploaded pictures, newest first, with how many products use each. */
+    async listAssets(ctx: RequestContext, input: { limit?: number } = {}): Promise<readonly (AssetView & { readonly products: number })[]> {
+      await ctx.authorize(CATALOG_PERMISSIONS.productsRead);
+      const limit = Math.min(Math.max(1, input.limit ?? 200), 200);
+      return runInTransaction(
+        pool,
+        async (tx) => {
+          const assets = await tx.db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt), asc(mediaAssets.id)).limit(limit);
+          if (assets.length === 0) return [];
+          const used = await tx.db
+            .select({ assetId: productImages.assetId, n: count() })
+            .from(productImages)
+            .where(inArray(productImages.assetId, assets.map((a) => a.id)))
+            .groupBy(productImages.assetId);
+          const by = new Map(used.map((u) => [u.assetId, u.n]));
+          return assets.map((a) => ({ ...(a as AssetView), products: by.get(a.id) ?? 0 }));
+        },
+        { isolation: "repeatable read" },
       );
     },
 
@@ -228,7 +251,12 @@ export function createMediaService({ pool, now }: CatalogDeps) {
         async (tx) => {
           const [product] = await tx.db.select({ id: products.id, version: products.version }).from(products).where(eq(products.id, input.productId)).limit(1);
           if (!product) return null;
-          const images = await tx.db.select().from(productImages).where(eq(productImages.productId, product.id)).orderBy(asc(productImages.position));
+          const images = await tx.db
+            .select({ id: productImages.id, assetId: productImages.assetId, view: productImages.view, position: productImages.position, colorValueId: productImages.colorValueId, storageKey: mediaAssets.storageKey })
+            .from(productImages)
+            .innerJoin(mediaAssets, eq(mediaAssets.id, productImages.assetId))
+            .where(eq(productImages.productId, product.id))
+            .orderBy(asc(productImages.position));
           const alt = await tx.db
             .select({ imageId: productImageTranslations.imageId, locale: productImageTranslations.locale, text: productImageTranslations.altText })
             .from(productImageTranslations)
@@ -246,6 +274,7 @@ export function createMediaService({ pool, now }: CatalogDeps) {
         images: data.images.map((i) => ({
           id: i.id,
           assetId: i.assetId,
+          storageKey: i.storageKey,
           view: i.view,
           position: i.position,
           colorValueId: i.colorValueId,

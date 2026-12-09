@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import sharp from "sharp";
 
 /**
  * The Command Center (ADR-037).
@@ -194,8 +195,8 @@ test.describe("admin with a prepared database", () => {
       await menu.getByRole("link", { name }).click();
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
       // Next.js keeps the previous section mounted but hidden, so look inside the visible one.
-      // Products has its tools now (CC-3B); Images and media does not yet.
-      await expect(page.getByRole("region", { name, exact: true })).toContainText(name === "Products" ? "Search by name" : "This section has not been built yet.");
+      // Products and the picture library have their pages now (CC-3B, CC-3C).
+      await expect(page.getByRole("region", { name: name === "Products" ? "Products" : "Picture library", exact: true })).toBeVisible();
       await expect(menu.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
       await expect(page).toHaveTitle(`${name} — Command Center`);
     }
@@ -422,6 +423,52 @@ test.describe("admin with a prepared database", () => {
 
     // Nothing ticked is refused unless "no colours or sizes" is chosen; this product already has its choices.
     await expect(page.getByRole("region", { name: "Colours and sizes" })).not.toContainText("No colours or sizes");
+
+    // Pictures: a real one is accepted and shown; a text file with a picture name is refused in words.
+    const images = page.getByRole("region", { name: "Images", exact: true });
+    await images.locator('input[type="file"]').setInputFiles({ name: "notes.png", mimeType: "image/png", buffer: Buffer.from("this is not a picture") });
+    await expect(images).toContainText("it is not a JPEG, PNG, WebP or AVIF picture");
+    const picture = await sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 107, g: 37, b: 45 } } }).jpeg().withExif({ IFD0: { Copyright: "private owner" } }).toBuffer();
+    await images.locator('input[type="file"]').setInputFiles({ name: "coat.jpg", mimeType: "image/jpeg", buffer: picture });
+    await expect(images).toContainText("coat.jpg was added.");
+    const thumb = images.getByRole("img").first();
+    await expect(thumb).toBeVisible();
+    const source = await thumb.getAttribute("src");
+    expect(source).toMatch(/^\/media\/p\/[0-9a-f]{2}\/[0-9a-f]{64}-480\.webp$/);
+    // The stored file is a plain WebP, served so that it can never run as a page, and nothing outside the store directory is reachable.
+    const served = await page.request.get(source!);
+    expect(served.status()).toBe(200);
+    expect(served.headers()["content-type"]).toBe("image/webp");
+    expect(served.headers()["x-content-type-options"]).toBe("nosniff");
+    expect((await sharp(await served.body()).metadata()).exif).toBeUndefined();
+    for (const path of ["/media/p/00/nothing.webp", "/media/p/ab/x.svg", "/media/..%2f..%2fpackage.json", "/media/p/ab/x.html"]) {
+      expect((await page.request.get(path)).status(), path).toBe(404);
+    }
+    // A second picture: it is added after the first, can be moved above it, and can be removed again.
+    // The same picture sent twice is one picture, not two.
+    const scarf = await sharp({ create: { width: 800, height: 1000, channels: 3, background: { r: 200, g: 180, b: 150 } } }).png().toBuffer();
+    await images.locator('input[type="file"]').setInputFiles({ name: "scarf.png", mimeType: "image/png", buffer: scarf });
+    await expect(images).toContainText("scarf.png was added.");
+    await expect(images.getByRole("listitem").filter({ hasText: "Picture 2" })).toBeVisible();
+    await images.locator('input[type="file"]').setInputFiles({ name: "scarf-again.png", mimeType: "image/png", buffer: scarf });
+    await expect(images).toContainText("scarf-again.png was added.");
+    await expect(images.getByRole("listitem").filter({ hasText: /Picture [0-9]/ })).toHaveCount(1);
+    await images.getByRole("button", { name: /^Move up/ }).click();
+    await expect(images.locator("li p").nth(1)).toHaveText("Other view"); // refreshed: the scarf is first
+    // After the move the scarf is the main picture; remove it, and the coat is main again.
+    await images.getByRole("listitem").filter({ hasText: "Main picture" }).getByRole("button", { name: /^Remove/ }).click();
+    await expect(images.getByRole("status").filter({ hasText: "Picture removed from this product." })).toBeVisible();
+    await expect(images.getByRole("img")).toHaveCount(1); // the list has been refreshed: one picture is left
+    await expect(images.getByRole("listitem").filter({ hasText: /Picture [0-9]/ })).toHaveCount(0);
+
+    // The first picture is the front one, and the product can now be published.
+    await expect(images.locator("p", { hasText: /^Front$/ })).toBeVisible();
+    const publishAfter = page.getByRole("region", { name: "Publishing" });
+    await expect(publishAfter).not.toContainText("At least one image");
+    await publishAfter.getByRole("button", { name: "Publish" }).click();
+    await expect(publishAfter.getByRole("status").first()).toHaveText("Published.");
+    // A published product keeps its last picture.
+    await expect(images.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
 
     // A product with one version only: no colours or sizes to change later, and no button that cannot work.
     await page.goto("/en/admin/products");

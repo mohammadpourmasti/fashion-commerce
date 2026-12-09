@@ -58,3 +58,6 @@ next-env.d.ts
 /image-originals-backup*/
 /AVENOOR-Backups/
 claude-snapshot.tgz
+
+# uploaded files (ADR-043)
+/storage/

@@ -52,6 +52,12 @@ COPY --from=builder --chown=1001:1001 /app/public ./public
 COPY --from=builder --chown=1001:1001 /app/.next/standalone ./
 COPY --from=builder --chown=1001:1001 /app/.next/static ./.next/static
 
+# Uploaded product pictures (ADR-043). The directory is owned by the app user; mount a persistent
+# volume here, or every picture is lost when the container is replaced.
+RUN mkdir -p /data/media && chown 1001:1001 /data/media
+ENV MEDIA_DIR=/data/media
+VOLUME /data/media
+
 USER 1001:1001
 EXPOSE 3000
 

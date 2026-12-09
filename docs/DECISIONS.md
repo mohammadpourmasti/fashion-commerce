@@ -825,3 +825,23 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Prices and stock are not yet shown in the store (3E). Discounts beyond an earlier price come in 3D.
 - A sale or a reservation is not possible yet; the ledger already has room for them.
 - Two people editing the same price: the last save wins (only stock checks the value the page showed). A version check can come with discounts (3D).
+
+## ADR-043 — Product pictures: upload, storage and serving (CC-3C)
+
+**Status:** Accepted · 2026-12-09 · adds to ADR-009, ADR-025 and ADR-030 · no migration · one dependency, `sharp` 0.35.6 (approved by the owner on 2026-12-07)
+
+**Context:** The catalog stored only picture metadata (ADR-030). The owner has product pictures ready and cannot publish a product without one.
+
+**Decision:**
+
+- *Upload* is a Route Handler, `POST /api/admin/media`, not a Server Action, because a picture is larger than an action may carry. It needs the same things as any change in the panel (same-origin request, a live session that is not a just-replaced token, ADR-039) and `catalog:media.manage`; it answers JSON with a short code, never a raw error, and refuses anything over 12 MB before reading it.
+- *The file is never trusted.* `processImage` reads the real format from the bytes (JPEG, PNG, WebP or AVIF only; SVG and GIF are refused), refuses pictures of more than 60 million pixels before decoding them, turns the picture upright, and writes it again as WebP, which drops every piece of metadata (location, camera, owner). It keeps a large version (at most 2000 px, never enlarged) and a 480 px one.
+- *Storage* is a `StoragePort` (`src/shared/storage`) with a local-directory adapter (`MEDIA_DIR`, default `./storage/media`, git-ignored). Keys are made from the large version's SHA-256 (`p/ab/<hash>.webp`, `-480.webp` for the small one), so the same picture uploaded twice is one asset and a stored file is never overwritten. A key cannot leave the directory. In production the directory must be a persistent volume; an S3 adapter can implement the same port later.
+- *Serving* is `GET /media/[...key]`: public, like the store's own images, and only for keys we make (valid key, picture extension). The type comes from the key; the response carries `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` and a one-year immutable cache, since the name holds the content's hash. A draft product's picture is therefore reachable by anyone who has its 64-character key; keys are never listed publicly.
+- *Arranging.* The product page lists the pictures with a small preview, what each shows (front, back, detail, other), the colour it belongs to, descriptions in both languages, order, and removal. Each action reads the current set and saves it under the version it read, so several uploads in a row never clash. A published product keeps its last picture. Removing a picture from a product keeps the stored file (another product may use it). The "Images and media" section lists every uploaded picture and how many products use it.
+
+**Consequences:**
+
+- Files are not deleted anywhere yet (no clean-up of unused pictures).
+- Showing pictures in the store belongs to 3E; until then only the panel shows them.
+- Two replicas of the app need the same `MEDIA_DIR` (a shared volume) until an object store is used.

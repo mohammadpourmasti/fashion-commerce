@@ -47,6 +47,8 @@ const serverSchema = z.object({
     .string()
     .regex(/^[a-z_][a-z0-9_]{0,62}$/, "Must be a lowercase PostgreSQL role name")
     .optional(),
+  /** Where uploaded product images are kept (ADR-043). Defaults to ./storage/media; it must be a persistent volume in production. */
+  MEDIA_DIR: z.string().min(1).optional(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
   AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters").optional(),
   S3_ENDPOINT: z.url().optional(),

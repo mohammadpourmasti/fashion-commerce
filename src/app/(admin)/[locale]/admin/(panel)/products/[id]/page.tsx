@@ -16,6 +16,7 @@ import { AdminLoading } from "../../../_components/admin-loading";
 import { AdminState } from "../../../_components/admin-state";
 import { CheckboxGroup, Field, PageHeader, Panel, Select, StatusBadge, TextArea } from "../../../_components/admin-ui";
 import { AdminUnavailable } from "../../../_components/admin-unavailable";
+import { ProductImages } from "../../../_components/product-images";
 import { productLifecycleAction, saveOptionsAction, saveVariantAction, updateProductAction } from "../../../_lib/product-actions";
 import { authorizeSection, loadAccess, logUnavailable, requireStaff } from "../../../_lib/request";
 
@@ -49,7 +50,7 @@ async function loadEditor(ctx: RequestContext, id: string) {
   const catalog = getCatalog();
   const product = UUID.test(id) ? await catalog.products.get(ctx, { productId: id }) : null;
   if (!product?.ok) return null;
-  const [variants, images, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy] = await Promise.all([
+  const [variants, images, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, canManageMedia] = await Promise.all([
     catalog.variants.list(ctx, { productId: id }),
     catalog.media.listImages(ctx, { productId: id }),
     catalog.categories.tree(ctx),
@@ -63,6 +64,7 @@ async function loadEditor(ctx: RequestContext, id: string) {
     ctx.can(INVENTORY_PERMISSIONS.stockManage),
     ctx.can(INVENTORY_PERMISSIONS.stockRead),
     ctx.can(CATALOG_PERMISSIONS.taxonomyManage),
+    ctx.can(CATALOG_PERMISSIONS.mediaManage),
   ]);
   if (!variants.ok || !images.ok) throw new Error("variants of an existing product could not be read");
   const variantIds = variants.value.variants.map((v) => v.id);
@@ -71,7 +73,7 @@ async function loadEditor(ctx: RequestContext, id: string) {
     canSeeStock ? getInventory().onHand(ctx, variantIds) : Promise.resolve(new Map<string, number>()),
   ]);
   const imageCount = images.value.images.length;
-  return { product: product.value, variants: variants.value, imageCount, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, prices, stock };
+  return { product: product.value, variants: variants.value, imageCount, images: images.value.images, canManageMedia, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, prices, stock };
 }
 
 async function Editor({ params }: { params: Params }) {
@@ -271,8 +273,16 @@ async function Editor({ params }: { params: Params }) {
           )}
         </Panel>
 
-        <Panel id="images" title={copy.imagesTitle}>
-          <p className="text-sm text-muted">{data.imageCount === 0 ? copy.imagesNone : copy.imagesCount.replace("{count}", new Intl.NumberFormat(localeMeta[locale].intl).format(data.imageCount))}</p>
+        <Panel id="images" title={dict.admin.images.title}>
+          <ProductImages
+            productId={product.id}
+            locale={locale}
+            dict={dict}
+            images={data.images}
+            colors={(data.colors?.values ?? []).filter((v) => offered.has(v.id)).map((v) => ({ value: v.id, label: shown(v, locale) }))}
+            editable={data.canManageMedia && !archived}
+            keepOne={product.status === "active"}
+          />
         </Panel>
 
         {data.canPublish ? (

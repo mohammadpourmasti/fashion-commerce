@@ -13,6 +13,9 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { applicationAuthorization } from "../src/composition/authorization";
 import { createIdentity } from "../src/modules/identity";
@@ -64,6 +67,8 @@ function playwright(env: NodeJS.ProcessEnv): Promise<number> {
 async function main(): Promise<void> {
   if (!process.env.TEST_DATABASE_URL) throw new OperatorError("Set TEST_DATABASE_URL (see .env.example).");
   const db = await createTestDatabase();
+  // Uploaded pictures go to a directory of their own, removed afterwards.
+  const mediaDirectory = mkdtempSync(join(tmpdir(), "fc-e2e-media-"));
   try {
     await migrateUp(db.pool, { directory: MIGRATIONS_DIRECTORY, appRole: db.appRole });
     const databaseUrl = asApplication(db);
@@ -77,8 +82,10 @@ async function main(): Promise<void> {
       E2E_OWNER_EMAIL: OWNER_EMAIL,
       E2E_EDITOR_EMAIL: EDITOR_EMAIL,
       E2E_STAFF_PASSWORD: password,
+      MEDIA_DIR: mediaDirectory,
     });
   } finally {
+    rmSync(mediaDirectory, { recursive: true, force: true });
     await db.cleanup();
   }
 }
