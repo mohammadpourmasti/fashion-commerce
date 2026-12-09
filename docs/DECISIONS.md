@@ -803,3 +803,25 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Web addresses are unique per language across all categories, so the same name cannot yet be used under two parents (for example a "Dresses" category under both Women and Children). Decide before 3E whether addresses include the parent's.
 - A Server Action in a "use server" file is a public endpoint; helpers that take objects live in plain server modules (`src/composition/catalog.ts`).
 
+
+## ADR-042 — Products, prices and stock in the Command Center (CC-3B)
+
+**Status:** Accepted · 2026-12-08 · adds to ADR-019, ADR-021 and ADR-041 · migration `0004_pricing_inventory` (approved by the owner on 2026-12-07)
+
+**Context:** The owner needs to add products, give them colours and sizes, and set a price and stock for each. The catalog had products and variants but no prices or stock, and the panel had no product screens.
+
+**Decision:**
+
+- *Prices (commerce).* `variant_prices` holds one price per variant and currency in integer minor units (ADR-007, ADR-021). The store sells in IRR; the panel shows and takes toman. `compare_at_minor` is an optional earlier price, shown struck through, and must be higher than the price. The application role may read, insert and update prices, never delete them. Every change is an outbox event (`commerce.price.changed`).
+- *Stock (inventory).* `stock_levels` is the projection of the append-only `stock_movements` ledger (ADR-019). The application role may only read them; the one way to change stock is `inventory_set_on_hand()`, an owner-owned SECURITY DEFINER function with a fixed search path, granted to the role with the new `fc_app_grant_execute`. It locks the level row, records the difference as one movement (kind `stocktake` from the panel, with the acting user's id and no foreign key to identity, ADR-015), and is idempotent on a request id. It also takes the quantity the person saw (`p_expected_on_hand`) and writes nothing if the stock changed since (`stock_changed`), so a stale page never overwrites a newer count. Tests prove that direct writes by the application role are refused. There is one location, `main`; locations, reservations and transfers come later. The `reserved` column exists for them, but nothing writes to it yet.
+- *Permissions.* New `commerce:prices.read/manage` and `inventory:stock.read/manage`, with roles `pricing_manager` and `stock_keeper`. The owner has them all. Someone without them sees no price or stock fields; a field one may see but not change is shown disabled. Those two roles open the products section only together with a catalog role (it needs `catalog:products.read`).
+- *Saving a combination* writes only what changed, compared with the values the page showed, and checks everything typed before writing anything. The server also checks that the combination belongs to the product, the product is not archived and the combination is not discontinued.
+- *Product list.* `products.list` returns every status, newest change first, with the number of active variants and images, and searches names in any language with LIKE wildcards matched literally. At most 200 are shown; the panel asks to search for more.
+- *Product editor.* `/admin/products/[id]`: details (names, descriptions, category, brand), colours and sizes, price and stock per combination, and publishing. `saveOptions` sets the axes, offers the ticked values and creates one variant per missing combination with a generated SKU (`AV` + eight characters of the product id + a number). Choices already in use cannot be unticked; once a product has variants, its kinds of choice are fixed (ADR-024), and the screen says so before the first save. Saving with nothing ticked is refused unless "no colours or sizes" is chosen; then the product gets one variant.
+- *Publishing* uses the catalog's rules, so it still needs an image. The page lists what is missing (an image, combinations without a price) before anyone presses Publish, and Publish is unavailable while there is no image. An Images panel says that upload comes in 3C.
+
+**Consequences:**
+
+- Prices and stock are not yet shown in the store (3E). Discounts beyond an earlier price come in 3D.
+- A sale or a reservation is not possible yet; the ledger already has room for them.
+- Two people editing the same price: the last save wins (only stock checks the value the page showed). A version check can come with discounts (3D).

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui";
@@ -44,6 +45,7 @@ export function ActionForm({
   const alert = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const fallback = useContext(Fallback);
+  const router = useRouter();
 
   // Each answer is a new object, so a repeated problem moves the focus to the message again. After a
   // success the focus goes back to this form's button: a row that moved is rendered in its new place,
@@ -78,6 +80,8 @@ export function ActionForm({
           }
           setState(result);
           if (result?.ok && resetOnSuccess) form.reset();
+          // A new item opens its own page (for example the editor of a product just created).
+          if (result?.ok && result.next) router.push(result.next);
         });
       }}
     >

@@ -1,4 +1,3 @@
-import type { CatalogIssue } from "@/modules/catalog";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 
 /**
@@ -7,13 +6,19 @@ import type { Dictionary } from "@/shared/i18n/dictionaries";
  */
 export type ChangeState =
   | null
-  | { readonly ok: true; readonly message: string }
+  | { readonly ok: true; readonly message: string; /** A page to open next (a product that was just created). */ readonly next?: string }
   | { readonly ok: false; readonly message: string; readonly problems: readonly string[] };
 
 type Copy = Dictionary["admin"]["changes"];
 
+/** A problem a module service reported: catalog, price and stock issues all have this shape. */
+export interface Issue {
+  readonly code: string;
+  readonly path?: string;
+}
+
 /** One plain sentence per problem; unknown codes get the general one, never a raw code. */
-export function issueMessages(issues: readonly CatalogIssue[], copy: Copy): string[] {
+export function issueMessages(issues: readonly Issue[], copy: Copy): string[] {
   const known = copy.issues as Readonly<Record<string, string>>;
   return [...new Set(issues.map((i) => (Object.hasOwn(known, i.code) ? known[i.code]! : copy.issues.unknown)))];
 }

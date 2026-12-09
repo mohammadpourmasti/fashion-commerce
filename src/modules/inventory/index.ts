@@ -15,3 +15,7 @@ export const inventoryModule = {
   owns: ["location", "stockLevel", "stockMovement", "reservation"],
   dependsOn: ["catalog"],
 } as const satisfies ModuleDescriptor;
+
+export { INVENTORY_PERMISSIONS, inventoryAuthorization } from "./domain/permissions";
+export { DEFAULT_LOCATION, parseQuantity, STOCK_KINDS, STOCK_MAX, type StockIssue, type StockIssueCode, type StockKind, type StockResult } from "./domain/stock";
+export { createInventory, type Inventory, type InventoryOptions } from "./application/stock";

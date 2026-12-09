@@ -99,3 +99,88 @@ export function moveOne<T>(items: readonly T[], index: number, direction: string
   [next[index], next[target]] = [next[target]!, next[index]!];
   return next;
 }
+
+/**
+ * A SKU for a new variant: "AV" + eight characters of the product's id + a running number. Product ids
+ * are random in their last part, so SKUs of different products do not clash; the catalog's unique
+ * index is the final check. Staff can still see the SKU; they never have to invent one.
+ */
+export function skuFor(productId: string, index: number): string {
+  const tail = productId.replace(/-/g, "").slice(-8).toUpperCase();
+  return `AV${tail}-${String(index + 1).padStart(2, "0")}`;
+}
+
+type Ok<T> = { ok: true; value: T };
+type Failed = { ok: false; issues: readonly CatalogIssue[] };
+
+/**
+ * Makes a product come in the chosen colours and sizes (ADR-042): its axes are colour and/or size,
+ * those values are offered, and one variant exists for each combination. Run again with more
+ * colours or sizes, it adds what is missing; it never removes anything. Axes are fixed once a
+ * product has variants (ADR-024), so a product made without sizes cannot get sizes later.
+ */
+export async function saveOptions(
+  catalog: Catalog,
+  ctx: RequestContext,
+  input: { productId: string; colorIds: readonly string[]; sizeIds: readonly string[] },
+): Promise<Ok<{ created: number }> | Failed> {
+  const [color, size] = await Promise.all([findAxis(catalog, ctx, "color"), findAxis(catalog, ctx, "size")]);
+  const current = await catalog.variants.list(ctx, { productId: input.productId });
+  if (!current.ok) return current;
+  let version = current.value.version;
+
+  const wanted = [
+    ...(input.colorIds.length && color ? [{ attributeId: color.id, valueIds: [...new Set(input.colorIds)] }] : []),
+    ...(input.sizeIds.length && size ? [{ attributeId: size.id, valueIds: [...new Set(input.sizeIds)] }] : []),
+  ];
+  const existingAxes = current.value.axes.map((a) => a.attributeId);
+  const wantedAxes = wanted.map((w) => w.attributeId);
+  const sameAxes = existingAxes.length === wantedAxes.length && existingAxes.every((id, i) => id === wantedAxes[i]);
+
+  if (!sameAxes) {
+    if (current.value.variants.length > 0) return { ok: false, issues: [{ code: "axes_frozen", path: "axes" }] };
+    const set = await catalog.variants.setAxes(ctx, { productId: input.productId, expectedVersion: version, attributeIds: wantedAxes });
+    if (!set.ok) return set;
+    version = set.value.version;
+  }
+  for (const axis of wanted) {
+    const offered = await catalog.variants.offerValues(ctx, { productId: input.productId, expectedVersion: version, attributeId: axis.attributeId, valueIds: axis.valueIds });
+    if (!offered.ok) return offered;
+    version = offered.value.version;
+  }
+
+  // Every combination of the offered values (a product without colours or sizes has one variant).
+  const after = await catalog.variants.list(ctx, { productId: input.productId });
+  if (!after.ok) return after;
+  const combos = after.value.axes.reduce<string[][]>((acc, axis) => acc.flatMap((prefix) => axis.valueIds.map((v) => [...prefix, v])), [[]]);
+  const have = new Set(after.value.variants.map((v) => v.valueIds.join("|")));
+  const missing = combos.filter((c) => !have.has(c.join("|")));
+  if (missing.length === 0) return { ok: true, value: { created: 0 } };
+  const taken = new Set(after.value.variants.map((v) => v.sku));
+  let next = after.value.variants.length;
+  const inputs = missing.map((values) => {
+    let sku = skuFor(input.productId, next++);
+    while (taken.has(sku)) sku = skuFor(input.productId, next++);
+    taken.add(sku);
+    return { sku, values };
+  });
+  const created = await catalog.variants.create(ctx, { productId: input.productId, variants: inputs });
+  return created.ok ? { ok: true, value: { created: inputs.length } } : created;
+}
+
+/**
+ * A product's names and descriptions typed in its form, laid over what is stored, so web addresses
+ * and search texts are kept. An English translation with no name is dropped (the English page goes
+ * with it); Persian is always sent, so the catalog can say when it is missing.
+ */
+export function mergeProductTexts(
+  typed: { readonly fa: { name: string; description: string }; readonly en: { name: string; description: string } },
+  stored: readonly StoredTranslation[] = [],
+): TranslationInput[] {
+  return (["fa", "en"] as const).flatMap((locale) => {
+    const { name, description } = typed[locale];
+    if (locale === "en" && name.trim() === "") return [];
+    const before = stored.find((t) => t.locale === locale);
+    return [{ ...before, locale, name: name.trim(), description: description.trim() }];
+  });
+}

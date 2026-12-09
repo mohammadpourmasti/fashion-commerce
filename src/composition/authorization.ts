@@ -1,5 +1,7 @@
 import { catalogAuthorization } from "@/modules/catalog";
+import { commerceAuthorization } from "@/modules/commerce";
 import { identityCatalog } from "@/modules/identity";
+import { inventoryAuthorization } from "@/modules/inventory";
 import { mergeCatalogs } from "@/shared/kernel/authorization";
 
 /**
@@ -9,4 +11,4 @@ import { mergeCatalogs } from "@/shared/kernel/authorization";
  *
  * A module that declares permissions must be added here; `composition.test.ts` checks it.
  */
-export const applicationAuthorization = mergeCatalogs(identityCatalog, catalogAuthorization);
+export const applicationAuthorization = mergeCatalogs(identityCatalog, catalogAuthorization, commerceAuthorization, inventoryAuthorization);

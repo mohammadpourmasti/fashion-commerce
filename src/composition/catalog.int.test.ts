@@ -8,7 +8,7 @@ import { REAL_MIGRATIONS } from "@/shared/db/testing/migration-fixtures";
 import { createTestDatabase, type TestDatabase } from "@/shared/db/testing/test-database";
 import { createRequestContext } from "@/shared/kernel/authorization";
 
-import { AXIS_KEYS, ensureAxis, findAxis } from "./catalog";
+import { AXIS_KEYS, ensureAxis, findAxis, saveOptions } from "./catalog";
 
 let db: TestDatabase;
 let appPool: Pool;
@@ -55,5 +55,59 @@ describe("the store's colour and size lists", () => {
     const again = await ensureAxis(catalog, manager(), "size", { fa: "سایز", en: "Size" });
     expect(again).toEqual({ ok: false, issues: [{ code: "attribute_archived", path: "kind" }] });
     expect((await catalog.attributes.list(manager())).filter((a) => a.axisKind === "size")).toHaveLength(1);
+  });
+});
+
+describe("a product's colours and sizes", () => {
+  async function setup() {
+    const color = await ensureAxis(catalog, manager(), "color", names);
+    const size = await ensureAxis(catalog, manager(), "size", { fa: "سایز", en: "Size" });
+    if (!color.ok || !size.ok) throw new Error("lists");
+    const value = async (attributeId: string, key: string) => {
+      const made = await catalog.attributes.createValue(manager(), { attributeId, key, translations: [{ locale: "fa", name: key }] });
+      if (!made.ok) throw new Error(key);
+      return made.value.valueId;
+    };
+    const [wine, black, s, m, l] = await Promise.all([value(color.attributeId, "wine"), value(color.attributeId, "black"), value(size.attributeId, "s"), value(size.attributeId, "m"), value(size.attributeId, "l")]);
+    const category = await catalog.categories.create(manager(), { key: "women", translations: [{ locale: "fa", name: "بانوان" }] });
+    if (!category.ok) throw new Error("category");
+    const product = async (name: string) => {
+      const made = await catalog.products.create(manager(), { primaryCategoryId: category.value.categoryId, translations: [{ locale: "fa", name }] });
+      if (!made.ok) throw new Error(name);
+      return made.value.productId;
+    };
+    return { wine, black, s, m, l, product };
+  }
+  const variantsOf = async (productId: string) => {
+    const listed = await catalog.variants.list(manager(), { productId });
+    if (!listed.ok) throw new Error("list");
+    return listed.value;
+  };
+
+  it("makes one variant per colour and size, with SKUs nobody has to type", async () => {
+    const t = await setup();
+    const coat = await t.product("پالتو");
+    expect(await saveOptions(catalog, manager(), { productId: coat, colorIds: [t.wine, t.black], sizeIds: [t.s, t.m] })).toEqual({ ok: true, value: { created: 4 } });
+    const view = await variantsOf(coat);
+    expect(view.axes.map((a) => a.valueIds)).toEqual([[t.wine, t.black], [t.s, t.m]]);
+    expect(view.variants.map((v) => v.valueIds)).toEqual([[t.wine, t.s], [t.wine, t.m], [t.black, t.s], [t.black, t.m]]);
+    expect(view.variants.every((v) => /^AV[0-9A-F]{8}-\d{2}$/.test(v.sku))).toBe(true);
+  });
+
+  it("adds only what is missing when run again, and keeps the axes fixed once variants exist", async () => {
+    const t = await setup();
+    const coat = await t.product("پالتو");
+    await saveOptions(catalog, manager(), { productId: coat, colorIds: [t.wine], sizeIds: [t.s] });
+    expect(await saveOptions(catalog, manager(), { productId: coat, colorIds: [t.wine], sizeIds: [t.s, t.l] })).toEqual({ ok: true, value: { created: 1 } });
+    expect(await saveOptions(catalog, manager(), { productId: coat, colorIds: [t.wine], sizeIds: [t.s, t.l] })).toEqual({ ok: true, value: { created: 0 } });
+    expect((await variantsOf(coat)).variants).toHaveLength(2);
+    expect(await saveOptions(catalog, manager(), { productId: coat, colorIds: [t.wine], sizeIds: [] })).toEqual({ ok: false, issues: [{ code: "axes_frozen", path: "axes" }] });
+  });
+
+  it("gives a product without colours or sizes a single variant", async () => {
+    const t = await setup();
+    const scarf = await t.product("شال");
+    expect(await saveOptions(catalog, manager(), { productId: scarf, colorIds: [], sizeIds: [] })).toEqual({ ok: true, value: { created: 1 } });
+    expect((await variantsOf(scarf)).variants.map((v) => v.valueIds)).toEqual([[]]);
   });
 });

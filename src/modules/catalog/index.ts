@@ -26,7 +26,8 @@ export type { CatalogResult } from "./application/support";
 export type { CategoryView } from "./application/categories";
 export type { BrandView } from "./application/brands";
 export type { AttributeView, AttributeValueView } from "./application/attributes";
-export type { ProductView, ProductContentInput, ProductUpdateInput } from "./application/products";
+export type { ProductView, ProductContentInput, ProductUpdateInput, ProductSummary, ProductListInput } from "./application/products";
+export { PRODUCT_LIST_MAX } from "./application/products";
 export type { AxisView, VariantView, ProductVariantsView } from "./application/variants";
 export type { AssetView, AltText, ProductImageInput, ProductImageView, ProductImagesView, ProductImagesResult } from "./application/images";
 export type {

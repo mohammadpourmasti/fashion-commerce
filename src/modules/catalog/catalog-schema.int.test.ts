@@ -15,6 +15,8 @@ import * as schema from "./infrastructure/schema";
 // Rows inserted here are test fixtures in throwaway databases, never seed data.
 
 const PREVIOUS_MIGRATION = 2;
+/** This file tests 0003 itself, so it stops there even when later migrations exist. */
+const CATALOG_MIGRATION = 3;
 const FCD01 = /refused.*still contains data/s;
 
 const TABLES: PgTable[] = [
@@ -46,7 +48,7 @@ let app: Pool;
 
 beforeEach(async () => {
   db = await createTestDatabase();
-  await migrateUp(db.pool, { directory: REAL_MIGRATIONS, appRole: db.appRole });
+  await migrateUp(db.pool, { directory: REAL_MIGRATIONS, appRole: db.appRole, to: CATALOG_MIGRATION });
   app = createPool(db.url, { max: 4, options: `-c role=${db.appRole}` });
 });
 
@@ -250,7 +252,7 @@ describe("migration 0003_catalog", () => {
       const tablesBefore = await tableNames(empty.pool);
       const before = await schemaSnapshot(empty.pool);
 
-      await migrateUp(empty.pool, { directory: REAL_MIGRATIONS, appRole: empty.appRole });
+      await migrateUp(empty.pool, { directory: REAL_MIGRATIONS, appRole: empty.appRole, to: CATALOG_MIGRATION });
       const after = await schemaSnapshot(empty.pool);
       expect((await tableNames(empty.pool)).filter((t) => !tablesBefore.includes(t))).toEqual(TABLE_NAMES);
 
@@ -258,7 +260,7 @@ describe("migration 0003_catalog", () => {
       expect(await tableNames(empty.pool)).toEqual(tablesBefore);
       expect(await schemaSnapshot(empty.pool)).toBe(before);
 
-      await migrateUp(empty.pool, { directory: REAL_MIGRATIONS, appRole: empty.appRole });
+      await migrateUp(empty.pool, { directory: REAL_MIGRATIONS, appRole: empty.appRole, to: CATALOG_MIGRATION });
       expect(await schemaSnapshot(empty.pool)).toBe(after);
     } finally {
       await empty.cleanup();

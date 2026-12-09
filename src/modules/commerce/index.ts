@@ -20,3 +20,7 @@ export * from "./domain/demo-catalog";
 export * from "./domain/demo-cart";
 export * from "./domain/demo-search";
 export * from "./domain/demo-checkout";
+
+export { COMMERCE_PERMISSIONS, commerceAuthorization } from "./domain/permissions";
+export { checkPrice, parseToman, PRICE_MAX_MINOR, STORE_CURRENCY, type PriceIssue, type PriceIssueCode, type PriceResult, type VariantPrice } from "./domain/pricing";
+export { createPricing, type Pricing, type PricingOptions } from "./application/pricing";

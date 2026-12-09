@@ -193,10 +193,10 @@ by our own runner, not by `drizzle-kit` (which only drafts SQL).
 
 ### The Command Center (`/{locale}/admin`)
 
-- It needs `DATABASE_URL` (with migrations 0001 to 0003 applied), `AUTH_SECRET` and an owner account. Without them, sign-in says it is unavailable and the panel shows nothing.
+- It needs `DATABASE_URL` (with migrations 0001 to 0004 applied), `AUTH_SECRET` and an owner account. Without them, sign-in says it is unavailable and the panel shows nothing.
 - Open it at the address in `NEXT_PUBLIC_SITE_URL`: that address decides the cookie's name and flags and is the only origin the CSRF check accepts from browsers that do not send `Sec-Fetch-Site`.
 - Every page must call `requireStaff()` itself, and each section needs an entry in `src/composition/admin-sections.ts`. Hiding a link is not access control: the module service authorizes again.
-- Every Server Action must check the request's origin and authorize, as in `src/composition/staff-session.ts`. Renders must pass `rotate: false` to `authenticate`; only Server Actions may rotate a session or write cookies.
+- Every Server Action in the panel goes through `runChange` (`_lib/change.ts`), which checks the origin and the live session (`authorizeStaffChange`) and turns module issues into sentences; forms use `ActionForm`. A `"use server"` file exports only actions that take a form. Stock changes only through `inventory_set_on_hand()`; the application role cannot write the stock tables (ADR-042). Renders must pass `rotate: false` to `authenticate`; only Server Actions may rotate a session or write cookies.
 - Keep the panel and the sign-in page under separate root layouts (`(panel)` and `(sign-in)`), and never use `"use cache"` for signed-in data (ADR-037).
 
 ## Catalog schema

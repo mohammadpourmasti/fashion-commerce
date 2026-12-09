@@ -2,13 +2,12 @@ import { cookies } from "next/headers";
 import { refresh } from "next/cache";
 
 import { authorizeStaffChange } from "@/composition/staff-session";
-import type { CatalogIssue } from "@/modules/catalog";
 import { getIdentity } from "@/modules/identity";
 import { defaultLocale, isLocale, type Locale } from "@/shared/i18n/config";
 import { dictionaries, type Dictionary } from "@/shared/i18n/dictionaries";
 import { AuthorizationError, type RequestContext } from "@/shared/kernel/authorization";
 
-import { failed, issueMessages, type ChangeState } from "./change-state";
+import { failed, issueMessages, type ChangeState, type Issue } from "./change-state";
 import { logUnavailable, requestFacts, siteUrl } from "./request";
 
 /** Root params cannot be read in a Server Action, so each form names its locale; anything else falls back. */
@@ -17,7 +16,7 @@ export function localeOf(form: FormData): Locale {
   return typeof value === "string" && isLocale(value) ? value : defaultLocale;
 }
 
-type Outcome = { readonly ok: true } | { readonly ok: false; readonly issues: readonly CatalogIssue[] };
+type Outcome = { readonly ok: true } | { readonly ok: false; readonly issues: readonly Issue[] };
 
 /**
  * Every change made from the panel goes through here (server-only):
@@ -27,7 +26,12 @@ type Outcome = { readonly ok: true } | { readonly ok: false; readonly issues: re
  *   and a success re-renders the page so it shows the new data.
  * Nothing that went wrong is ever shown raw: an unexpected error is logged without details.
  */
-export async function runChange(form: FormData, work: (context: RequestContext, dict: Dictionary) => Promise<Outcome>, done: (dict: Dictionary) => string): Promise<ChangeState> {
+export async function runChange<O extends Outcome>(
+  form: FormData,
+  work: (context: RequestContext, dict: Dictionary) => Promise<O>,
+  done: (dict: Dictionary) => string,
+  next?: (outcome: Extract<O, { ok: true }>) => string,
+): Promise<ChangeState> {
   const dict = dictionaries[localeOf(form)];
   const copy = dict.admin.changes;
   try {
@@ -39,7 +43,7 @@ export async function runChange(form: FormData, work: (context: RequestContext, 
     const outcome = await work(change.context, dict);
     if (!outcome.ok) return failed(copy, issueMessages(outcome.issues, copy));
     refresh();
-    return { ok: true, message: done(dict) };
+    return { ok: true, message: done(dict), ...(next ? { next: next(outcome as Extract<O, { ok: true }>) } : {}) };
   } catch (error) {
     if (error instanceof AuthorizationError) return failed(copy, [copy.denied]);
     logUnavailable(error);

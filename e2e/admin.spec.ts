@@ -194,7 +194,8 @@ test.describe("admin with a prepared database", () => {
       await menu.getByRole("link", { name }).click();
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
       // Next.js keeps the previous section mounted but hidden, so look inside the visible one.
-      await expect(page.getByRole("region", { name })).toContainText("This section has not been built yet.");
+      // Products has its tools now (CC-3B); Images and media does not yet.
+      await expect(page.getByRole("region", { name, exact: true })).toContainText(name === "Products" ? "Search by name" : "This section has not been built yet.");
       await expect(menu.getByRole("link", { name })).toHaveAttribute("aria-current", "page");
       await expect(page).toHaveTitle(`${name} — Command Center`);
     }
@@ -347,6 +348,99 @@ test.describe("admin with a prepared database", () => {
     await row().getByRole("button", { name: /^Restore/ }).click();
     await expect(row().getByRole("button", { name: /^Archive/ })).toBeVisible();
     await expect(row().locator("span", { hasText: /^Archived$/ })).toHaveCount(0);
+  });
+
+  test("lets the owner make a product with colours, sizes, prices and stock", async ({ page }) => {
+    await signIn(page, owner!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    const unique = Date.now().toString(36);
+
+    // The structure the product needs: a category, a colour and two sizes.
+    await page.goto("/en/admin/taxonomy");
+    async function add(panel: string, fields: Record<string, string>) {
+      const form = page.getByRole("region", { name: panel, exact: true }).locator("form").last();
+      for (const [name, value] of Object.entries(fields)) await form.locator(`[name="${name}"]`).fill(value);
+      await form.getByRole("button").click();
+      await expect(form.getByRole("status")).toHaveText("Added.");
+    }
+    await add("Categories", { nameFa: `کت ${unique}`, nameEn: `Jackets ${unique}` });
+    await add("Colours", { nameFa: `شتری ${unique}`, nameEn: `Camel ${unique}`, swatch: "#b58a5c" });
+    await add("Sizes", { nameFa: `S-${unique}` });
+    await add("Sizes", { nameFa: `M-${unique}` });
+
+    // Create: the editor of the new product opens.
+    await page.goto("/en/admin/products");
+    const create = page.getByRole("region", { name: "Add a product" }).locator("form");
+    await create.locator('[name="nameFa"]').fill(`کت آوا ${unique}`);
+    await create.locator('[name="nameEn"]').fill(`Ava blazer ${unique}`);
+    await create.locator('[name="categoryId"]').selectOption({ label: `Jackets ${unique}` });
+    await create.getByRole("button").click();
+    await expect(page).toHaveURL(/\/en\/admin\/products\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Ava blazer ${unique}`);
+
+    // Colours and sizes make one combination each.
+    const options = page.getByRole("region", { name: "Colours and sizes" }).locator("form");
+    await options.getByLabel(`Camel ${unique}`, { exact: true }).check();
+    await options.getByLabel(`S-${unique}`, { exact: true }).check();
+    await options.getByLabel(`M-${unique}`, { exact: true }).check();
+    await options.getByRole("button").click();
+    await expect(options.getByRole("status")).toContainText("Saved.");
+    const rows = page.getByRole("region", { name: "Price and stock" }).locator("li");
+    await expect(rows).toHaveCount(2);
+
+    // Price and stock per combination; Persian digits and separators are fine.
+    const first = rows.first().locator("form");
+    await first.locator('[name="price"]').fill("۴٬۸۵۰٬۰۰۰");
+    await first.locator('[name="stock"]').fill("12");
+    await first.getByRole("button").click();
+    await expect(first.getByRole("status")).toHaveText("Saved.");
+    // An earlier price that is not higher is refused, with a sentence.
+    const second = rows.nth(1).locator("form");
+    await second.locator('[name="price"]').fill("1000");
+    await second.locator('[name="compareAt"]').fill("900");
+    await second.getByRole("button").click();
+    await expect(second.getByRole("alert")).toContainText("The price before discount must be higher than the price.");
+
+    await page.reload();
+    await expect(rows.first().locator('[name="price"]')).toHaveValue("4850000");
+    await expect(rows.first().locator('[name="stock"]')).toHaveValue("12");
+
+    // Publishing needs an image and prices; the page says so before anyone presses Publish.
+    const publishing = page.getByRole("region", { name: "Publishing" });
+    await expect(publishing).toContainText("At least one image");
+    await expect(publishing).toContainText("Combinations without a price: 1");
+    await expect(publishing.getByRole("button", { name: "Publish" })).toHaveAttribute("aria-disabled", "true");
+
+    // Saving only the price leaves the stock as it was.
+    await rows.nth(1).locator('[name="compareAt"]').fill("");
+    await rows.nth(1).locator('[name="price"]').fill("2,500,000");
+    await rows.nth(1).locator("form").getByRole("button").click();
+    await expect(rows.nth(1).locator("form").getByRole("status")).toHaveText("Saved.");
+    await page.reload();
+    await expect(rows.nth(1).locator('[name="stock"]')).toHaveValue("0");
+    await expect(rows.first().locator('[name="stock"]')).toHaveValue("12");
+
+    // Nothing ticked is refused unless "no colours or sizes" is chosen; this product already has its choices.
+    await expect(page.getByRole("region", { name: "Colours and sizes" })).not.toContainText("No colours or sizes");
+
+    // A product with one version only: no colours or sizes to change later, and no button that cannot work.
+    await page.goto("/en/admin/products");
+    const single = page.getByRole("region", { name: "Add a product" }).locator("form");
+    await single.locator('[name="nameFa"]').fill(`شال ${unique}`);
+    await single.locator('[name="categoryId"]').selectOption({ label: `Jackets ${unique}` });
+    await single.getByRole("button").click();
+    await expect(page).toHaveURL(/\/en\/admin\/products\/[0-9a-f-]{36}$/);
+    const singleOptions = page.getByRole("region", { name: "Colours and sizes" }).locator("form");
+    await singleOptions.getByRole("button").click();
+    await expect(singleOptions.getByRole("alert")).toContainText("Tick at least one colour or size");
+    await singleOptions.getByLabel("No colours or sizes: this product comes in one version only").check();
+    await singleOptions.getByRole("button").click();
+    await expect(page.getByRole("region", { name: "Price and stock" }).locator("li")).toHaveCount(1);
+    await expect(singleOptions.getByRole("button")).toHaveCount(0);
+
+    // The list shows it, and finds it by name.
+    await page.goto(`/en/admin/products?q=${encodeURIComponent(`Ava blazer ${unique}`)}`);
+    await expect(page.getByRole("region", { name: "Products", exact: true }).getByRole("link", { name: `Ava blazer ${unique}`, exact: true })).toBeVisible();
   });
 
   test("refuses a wrong password with the same message as an unknown account", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, ne, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
 
 import { runInTransaction } from "@/shared/db/transaction";
 import type { RequestContext } from "@/shared/kernel/authorization";
@@ -18,8 +18,10 @@ import {
   productAttributeValues,
   productAttributeValueTranslations,
   productCategories,
+  productImages,
   products,
   productTranslations,
+  variants,
 } from "../infrastructure/schema";
 
 import { mapUniqueViolations, notFound, replaceTranslations, requireRequiredLocale, type CatalogDeps, type CatalogResult, type Db, type TranslationTable } from "./support";
@@ -64,6 +66,30 @@ export interface ProductUpdateInput {
   readonly categoryIds?: readonly string[];
   readonly attributes?: readonly DescriptiveInput[];
 }
+
+/** One line of the admin product list. */
+export interface ProductSummary {
+  readonly id: string;
+  readonly status: ProductStatus;
+  readonly version: number;
+  readonly names: readonly { readonly locale: string; readonly name: string }[];
+  readonly primaryCategoryId: string;
+  readonly brandId: string | null;
+  readonly activeVariants: number;
+  readonly images: number;
+  readonly updatedAt: Date;
+}
+
+export interface ProductListInput {
+  /** Only this status; all statuses when left out. */
+  readonly status?: ProductStatus;
+  /** Part of a name in any language, ignoring case. */
+  readonly query?: string;
+  readonly limit?: number;
+}
+
+/** The most products one list returns; the panel asks people to narrow the search past this. */
+export const PRODUCT_LIST_MAX = 200;
 
 const TRANSLATIONS: TranslationTable = {
   table: productTranslations,
@@ -294,6 +320,51 @@ export function createProductService({ pool, now }: CatalogDeps) {
     archive: (ctx: RequestContext, input: { productId: string; expectedVersion: number }) => transition(ctx, input, "archive"),
     /** archived -> draft. Publishing again goes through the publication rules. */
     restore: (ctx: RequestContext, input: { productId: string; expectedVersion: number }) => transition(ctx, input, "restore"),
+
+    /** Products for the admin list, most recently changed first, with what each still lacks to be published. */
+    async list(ctx: RequestContext, input: ProductListInput = {}): Promise<ProductSummary[]> {
+      await ctx.authorize(CATALOG_PERMISSIONS.productsRead);
+      const limit = Math.min(Math.max(1, input.limit ?? PRODUCT_LIST_MAX), PRODUCT_LIST_MAX);
+      const query = input.query?.normalize("NFC").trim().slice(0, 200) ?? "";
+      // LIKE wildcards in what was typed are matched literally.
+      const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      return runInTransaction(
+        pool,
+        async (tx) => {
+          const rows = await tx.db
+            .select({ id: products.id, status: products.status, version: products.version, primaryCategoryId: products.primaryCategoryId, brandId: products.brandId, updatedAt: products.updatedAt })
+            .from(products)
+            .where(
+              and(
+                input.status ? eq(products.status, input.status) : undefined,
+                query
+                  ? sql`exists (select 1 from ${productTranslations} t where t.product_id = ${products.id} and t.name ilike ${pattern})`
+                  : undefined,
+              ),
+            )
+            .orderBy(desc(products.updatedAt), asc(products.id))
+            .limit(limit);
+          if (rows.length === 0) return [];
+          const ids = rows.map((r) => r.id);
+          const [names, active, images] = await Promise.all([
+            tx.db.select({ id: productTranslations.productId, locale: productTranslations.locale, name: productTranslations.name }).from(productTranslations).where(inArray(productTranslations.productId, ids)),
+            tx.db.select({ id: variants.productId, n: count() }).from(variants).where(and(inArray(variants.productId, ids), eq(variants.status, "active"))).groupBy(variants.productId),
+            tx.db.select({ id: productImages.productId, n: count() }).from(productImages).where(inArray(productImages.productId, ids)).groupBy(productImages.productId),
+          ]);
+          const counted = (list: readonly { id: string; n: number }[]) => new Map(list.map((r) => [r.id, r.n]));
+          const activeBy = counted(active);
+          const imagesBy = counted(images);
+          return rows.map((r) => ({
+            ...r,
+            status: r.status as ProductStatus,
+            names: names.filter((n) => n.id === r.id).map((n) => ({ locale: n.locale, name: n.name })),
+            activeVariants: activeBy.get(r.id) ?? 0,
+            images: imagesBy.get(r.id) ?? 0,
+          }));
+        },
+        { isolation: "repeatable read" },
+      );
+    },
 
     /** The full admin view of one product, any status. */
     async get(ctx: RequestContext, input: { productId: string }): Promise<CatalogResult<ProductView>> {
