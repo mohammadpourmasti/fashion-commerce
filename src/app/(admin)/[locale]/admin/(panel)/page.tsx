@@ -17,11 +17,15 @@ export async function generateMetadata(): Promise<Metadata> {
 /** The colour of each section's card (see .admin-wash). Decoration only: it carries no meaning. */
 const tones: Record<AdminSectionKey, "wine" | "plum" | "champagne" | "rose" | "stone"> = {
   products: "wine",
+  discounts: "rose",
   taxonomy: "plum",
   media: "champagne",
   staff: "rose",
   audit: "stone",
 };
+
+/** Sections that have no page of their own yet. */
+const NOT_BUILT: ReadonlySet<AdminSectionKey> = new Set(["staff", "audit"]);
 
 /** Lists the sections this person may open. No figures are shown until there is real data behind them. */
 async function Overview() {
@@ -55,9 +59,11 @@ async function Overview() {
               <span aria-hidden="true" className="text-wine rtl:-scale-x-100">→</span>
             </h2>
             <p className="text-sm text-espresso-soft">{copy.sectionHints[key]}</p>
-            <p className="mt-auto pt-2">
-              <StatusBadge>{copy.comingLater}</StatusBadge>
-            </p>
+            {NOT_BUILT.has(key) ? (
+              <p className="mt-auto pt-2">
+                <StatusBadge>{copy.comingLater}</StatusBadge>
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>

@@ -1,14 +1,14 @@
 import { join } from "node:path";
 
 import { getServerEnv } from "@/config/env";
-import { createPricing, type Pricing } from "@/modules/commerce";
+import { createDiscounts, createPricing, type Discounts, type Pricing } from "@/modules/commerce";
 import { createInventory, type Inventory } from "@/modules/inventory";
 import { getPool } from "@/shared/db/client";
 import { createLocalStorage } from "@/shared/storage/local-storage";
 import type { StoragePort } from "@/shared/storage/storage";
 
 /** Process-wide price and stock services for the Command Center (ADR-042). Server-only; the pool is created on first use. */
-const globalForStore = globalThis as typeof globalThis & { __fashionCommercePricing?: Pricing; __fashionCommerceInventory?: Inventory };
+const globalForStore = globalThis as typeof globalThis & { __fashionCommercePricing?: Pricing; __fashionCommerceInventory?: Inventory; __fashionCommerceDiscounts?: Discounts };
 
 export function getPricing(): Pricing {
   globalForStore.__fashionCommercePricing ??= createPricing({ pool: getPool() });
@@ -18,6 +18,11 @@ export function getPricing(): Pricing {
 export function getInventory(): Inventory {
   globalForStore.__fashionCommerceInventory ??= createInventory({ pool: getPool() });
   return globalForStore.__fashionCommerceInventory;
+}
+
+export function getDiscounts(): Discounts {
+  globalForStore.__fashionCommerceDiscounts ??= createDiscounts({ pool: getPool() });
+  return globalForStore.__fashionCommerceDiscounts;
 }
 
 const globalForStorage = globalThis as typeof globalThis & { __fashionCommerceStorage?: StoragePort };

@@ -845,3 +845,23 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Files are not deleted anywhere yet (no clean-up of unused pictures).
 - Showing pictures in the store belongs to 3E; until then only the panel shows them.
 - Two replicas of the app need the same `MEDIA_DIR` (a shared volume) until an object store is used.
+
+## ADR-044 — Discounts (CC-3D)
+
+**Status:** Accepted · 2026-12-11 · adds to ADR-007, ADR-041 and ADR-042 · migration `0005_discounts` (approved by the owner on 2026-12-07)
+
+**Context:** The owner needs discounts. An earlier price per variant (ADR-042) shows a mark-down, but cannot cover a whole category, run between two dates or ask for a code.
+
+**Decision:**
+
+- A discount (commerce, table `discounts`) takes 1 to 90 percent or a fixed amount off, on every product, one category with its subcategories, or one product; optionally between a first and a last day, and optionally only with a code (3 to 24 Latin letters, digits, `-`, `_`; unique).
+- **Discounts never stack.** The one giving the lowest price wins (`bestDiscount`). A discounted price is a whole number of toman, rounded in the shopper's favour; a fixed amount not smaller than the price does not apply, so nothing becomes free.
+- Days are typed in the Solar Hijri or Gregorian calendar (a year below 1700 is Solar Hijri) and mean days in Iran (+03:30). The last day is included.
+- Discounts are paused, never deleted (the application role has no DELETE). A change carries the version the person saw (`discount_changed`). Every change is an outbox event `commerce.discount.changed`, without the code itself.
+- New permissions `commerce:discounts.read/manage`, held by the owner and `pricing_manager`. An existing database needs `npm run identity:sync` after the migration. Someone without `catalog:products.read` can only choose "every product".
+- The "Discounts" section lists them with their state (running, not started, paused, ended). The product page shows what the running automatic discount makes of each price.
+
+**Consequences:**
+
+- The store shows discounted prices in 3E. Codes can be made now but nobody can enter one until checkout exists; the page says so. Use limits per code come with orders.
+- The earlier price of a variant (ADR-042) stays independent: a discount applies to the current price.

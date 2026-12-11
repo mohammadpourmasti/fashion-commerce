@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { OWNER_ROLE } from "@/modules/identity";
 import { dictionaries } from "@/shared/i18n/dictionaries";
 
+import { COMMERCE_PERMISSIONS } from "@/modules/commerce";
 import { ADMIN_SECTIONS, findAdminSection } from "./admin-sections";
 import { applicationAuthorization } from "./authorization";
 import { presentedCookie } from "./staff-session";
@@ -59,6 +60,7 @@ describe("error logs", () => {
 describe("admin sections", () => {
   it("each need a permission that exists, and have a name in every language", () => {
     const known = new Set<string>(applicationAuthorization.permissions.map((p) => p.key));
+    expect(findAdminSection("discounts")?.permission).toBe(COMMERCE_PERMISSIONS.discountsRead);
     for (const section of ADMIN_SECTIONS) {
       expect(known.has(section.permission), section.key).toBe(true);
       for (const dict of Object.values(dictionaries)) expect(dict.admin.sections[section.key]).toBeTruthy();

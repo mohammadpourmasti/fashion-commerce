@@ -152,14 +152,14 @@ describe("migration 0004", () => {
     const empty = await createTestDatabase();
     try {
       await migrateUp(empty.pool, { directory: REAL_MIGRATIONS, appRole: empty.appRole });
-      expect(await migrateDown(empty.pool, { directory: REAL_MIGRATIONS, steps: 1, production: false })).toEqual({ reverted: ["0004_pricing_inventory"] });
+      expect(await migrateDown(empty.pool, { directory: REAL_MIGRATIONS, steps: 2, production: false })).toEqual({ reverted: ["0005_discounts", "0004_pricing_inventory"] });
       expect((await empty.pool.query("SELECT to_regclass('public.stock_levels') AS t")).rows[0].t).toBeNull();
       await migrateUp(empty.pool, { directory: REAL_MIGRATIONS, appRole: empty.appRole });
     } finally {
       await empty.cleanup();
     }
     ok(await inventory.setOnHand(owner(), { variantId, quantity: 1, requestId: "request-keep" }));
-    await expect(migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 1, production: false })).rejects.toThrow();
+    await expect(migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 2, production: false })).rejects.toThrow();
     expect((await inventory.onHand(owner(), [variantId])).get(variantId)).toBe(1);
   });
 });

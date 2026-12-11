@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { findAxis, getCatalog } from "@/composition/catalog";
-import { getInventory, getPricing } from "@/composition/store";
+import { getDiscounts, getInventory, getPricing } from "@/composition/store";
 import { CATALOG_PERMISSIONS, type AttributeValueView, type CategoryView } from "@/modules/catalog";
-import { COMMERCE_PERMISSIONS, type VariantPrice } from "@/modules/commerce";
+import { bestDiscount, COMMERCE_PERMISSIONS, type Discount, type VariantPrice } from "@/modules/commerce";
 import { INVENTORY_PERMISSIONS } from "@/modules/inventory";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { RequestContext } from "@/shared/kernel/authorization";
@@ -50,7 +50,7 @@ async function loadEditor(ctx: RequestContext, id: string) {
   const catalog = getCatalog();
   const product = UUID.test(id) ? await catalog.products.get(ctx, { productId: id }) : null;
   if (!product?.ok) return null;
-  const [variants, images, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, canManageMedia] = await Promise.all([
+  const [variants, images, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, canManageMedia, canSeeDiscounts] = await Promise.all([
     catalog.variants.list(ctx, { productId: id }),
     catalog.media.listImages(ctx, { productId: id }),
     catalog.categories.tree(ctx),
@@ -65,15 +65,23 @@ async function loadEditor(ctx: RequestContext, id: string) {
     ctx.can(INVENTORY_PERMISSIONS.stockRead),
     ctx.can(CATALOG_PERMISSIONS.taxonomyManage),
     ctx.can(CATALOG_PERMISSIONS.mediaManage),
+    ctx.can(COMMERCE_PERMISSIONS.discountsRead),
   ]);
   if (!variants.ok || !images.ok) throw new Error("variants of an existing product could not be read");
   const variantIds = variants.value.variants.map((v) => v.id);
-  const [prices, stock] = await Promise.all([
+  const [prices, stock, discounts] = await Promise.all([
     canSeePrice ? getPricing().pricesFor(ctx, variantIds) : Promise.resolve(new Map<string, VariantPrice>()),
     canSeeStock ? getInventory().onHand(ctx, variantIds) : Promise.resolve(new Map<string, number>()),
+    canSeePrice && canSeeDiscounts ? getDiscounts().list(ctx) : Promise.resolve<Discount[]>([]),
   ]);
+  // A discount on a category covers its subcategories, so a product counts as being in every parent too.
+  const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
+  const categoryIds = new Set<string>();
+  for (const own of product.value.categoryIds) {
+    for (let at: string | null | undefined = own; at && !categoryIds.has(at); at = parentOf.get(at)) categoryIds.add(at);
+  }
   const imageCount = images.value.images.length;
-  return { product: product.value, variants: variants.value, imageCount, images: images.value.images, canManageMedia, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, prices, stock };
+  return { product: product.value, variants: variants.value, imageCount, images: images.value.images, canManageMedia, categories, brands, colors, sizes, canManage, canPublish, canPrice, canSeePrice, canStock, canSeeStock, canTaxonomy, prices, stock, discounts, categoryIds: [...categoryIds] };
 }
 
 async function Editor({ params }: { params: Params }) {
@@ -226,6 +234,7 @@ async function Editor({ params }: { params: Params }) {
               {variants.variants.map((v) => {
                 const label = v.valueIds.length ? v.valueIds.map((id) => valueLabel.get(id) ?? "").join(" · ") : copy.oneVersion;
                 const price = data.prices.get(v.id);
+                const sale = price ? bestDiscount(price.amountMinor, data.discounts, { now: new Date(), productId: product.id, categoryIds: data.categoryIds }) : null;
                 const onHand = String(data.stock.get(v.id) ?? 0);
                 const discontinued = v.status === "discontinued";
                 const canPrice = !archived && !discontinued && data.canPrice && data.canSeePrice;
@@ -251,6 +260,11 @@ async function Editor({ params }: { params: Params }) {
                           </span>
                           {discontinued ? <StatusBadge>{copy.discontinued}</StatusBadge> : null}
                           {data.canSeePrice && !price ? <StatusBadge>{copy.noPrice}</StatusBadge> : null}
+                          {sale ? (
+                            <span className="text-xs text-wine">
+                              {copy.discounted.replace("{name}", sale.discount.name).replace("{price}", new Intl.NumberFormat(localeMeta[locale].intl).format(sale.priceMinor / 10))}
+                            </span>
+                          ) : null}
                         </div>
                         {data.canSeePrice ? (
                           <fieldset disabled={!canPrice} className="contents">

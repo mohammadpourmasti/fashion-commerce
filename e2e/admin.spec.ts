@@ -118,7 +118,7 @@ test.describe("admin with a prepared database", () => {
       await signIn(page, owner!, password!, locale);
       await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy[locale].overview);
-      await expect(page.locator("nav li").filter({ has: page.locator(`a[href^="/${locale}/admin/"]`) })).toHaveCount(5);
+      await expect(page.locator("nav li").filter({ has: page.locator(`a[href^="/${locale}/admin/"]`) })).toHaveCount(6);
 
       const session = (await context.cookies()).find((cookie) => cookie.name === "session")!;
       expect(session).toMatchObject({ httpOnly: true, sameSite: "Lax", path: "/" });
@@ -469,6 +469,34 @@ test.describe("admin with a prepared database", () => {
     await expect(publishAfter.getByRole("status").first()).toHaveText("Published.");
     // A published product keeps its last picture.
     await expect(images.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+
+    // A discount: a wrong value and a date that does not exist are refused in words; a right one runs,
+    // and the product page shows what it makes of the price. Paused, it stops applying.
+    const editorUrl = page.url();
+    await page.goto("/en/admin/discounts");
+    const addDiscount = page.getByRole("region", { name: "Add a discount" }).locator("form");
+    await addDiscount.locator('[name="name"]').fill(`Winter ${unique}`);
+    await addDiscount.locator('[name="value"]').fill("95");
+    await addDiscount.locator('[name="endsOn"]').fill("2026-02-30");
+    await addDiscount.getByRole("button").click();
+    await expect(addDiscount.getByRole("alert")).toContainText("A percentage is a whole number from 1 to 90.");
+    await expect(addDiscount.getByRole("alert")).toContainText("One of the dates is not a real date.");
+    await addDiscount.locator('[name="value"]').fill("۱۰");
+    await addDiscount.locator('[name="endsOn"]').fill("");
+    await addDiscount.getByRole("button").click();
+    await expect(addDiscount.getByRole("status")).toHaveText("Discount added.");
+    const discount = page.getByRole("region", { name: "All discounts" }).getByRole("listitem").filter({ hasText: `Winter ${unique}` });
+    await expect(discount).toContainText("10% off");
+    await expect(discount).toContainText("Running");
+    await page.goto(editorUrl);
+    const priced = page.getByRole("region", { name: "Price and stock" }).locator("li").first();
+    await expect(priced).toContainText(`With the discount “Winter ${unique}”: 4,365,000 toman`);
+    await page.goto("/en/admin/discounts");
+    await discount.getByRole("button", { name: /^Pause/ }).click();
+    await expect(discount).toContainText("Paused");
+    await page.goto(editorUrl);
+    await expect(priced.locator('[name="price"]')).toHaveValue("4850000");
+    await expect(priced).not.toContainText("With the discount");
 
     // A product with one version only: no colours or sizes to change later, and no button that cannot work.
     await page.goto("/en/admin/products");

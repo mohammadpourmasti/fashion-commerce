@@ -9,6 +9,9 @@ import type { Permission, RequestContext } from "@/shared/kernel/authorization";
  */
 export const ADMIN_SECTIONS = [
   { key: "products", permission: CATALOG_PERMISSIONS.productsRead },
+  // Written out, not imported: this file is reached from the admin's browser code, and the commerce
+  // module's index would bring the demo catalogue with it. composition.test.ts checks it matches.
+  { key: "discounts", permission: "commerce:discounts.read" },
   { key: "taxonomy", permission: CATALOG_PERMISSIONS.taxonomyManage },
   { key: "media", permission: CATALOG_PERMISSIONS.mediaManage },
   { key: "staff", permission: IDENTITY_PERMISSIONS.usersRead },
