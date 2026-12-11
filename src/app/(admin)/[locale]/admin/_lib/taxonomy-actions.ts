@@ -1,5 +1,6 @@
 "use server";
 
+import { collectionCategoryKey, collections } from "@/app/[locale]/_components/categories";
 import { ensureAxis, findAxis, getCatalog, keyFromName, mergeNames, moveOne, type AxisKindChoice } from "@/composition/catalog";
 
 import { runChange, text } from "./change";
@@ -15,13 +16,18 @@ import type { ChangeState } from "./change-state";
 const typedNames = (form: FormData) => ({ fa: text(form, "nameFa"), en: text(form, "nameEn") });
 const keyName = (form: FormData) => text(form, "nameEn") || text(form, "nameFa");
 const axisKind = (form: FormData): AxisKindChoice => (text(form, "kind") === "color" ? "color" : "size");
+/** A top-level category may be one of the store's four collections; it then takes that collection's fixed key (ADR-045). */
+const collectionKey = (form: FormData): string | null => {
+  const slug = collections.find((c) => c.slug === text(form, "collection"))?.slug;
+  return slug && !text(form, "parentId") ? collectionCategoryKey(slug) : null;
+};
 const restoring = (form: FormData) => text(form, "to") === "active";
 const statusDone = (form: FormData): "restoredDone" | "archivedDone" => (restoring(form) ? "restoredDone" : "archivedDone");
 
 export async function createCategoryAction(form: FormData): Promise<ChangeState> {
   return runChange(
     form,
-    (ctx) => getCatalog().categories.create(ctx, { key: keyFromName("category", keyName(form)), parentId: text(form, "parentId") || null, translations: mergeNames(typedNames(form)) }),
+    (ctx) => getCatalog().categories.create(ctx, { key: collectionKey(form) ?? keyFromName("category", keyName(form)), parentId: text(form, "parentId") || null, translations: mergeNames(typedNames(form)) }),
     (dict) => dict.admin.taxonomy.added,
   );
 }

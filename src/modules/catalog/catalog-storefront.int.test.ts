@@ -264,6 +264,9 @@ describe("listing products", () => {
     expect(en1.image?.storageKey).toMatch(/^products\/photo-\d+\.jpg$/);
     expect(en1.colors.map((c) => [c.key, c.label, c.swatchHex])).toEqual([["red", "Red", "#C00000"], ["blue", "Blue", "#0000C0"]]);
     expect(en1.publishedAt).toEqual(new Date("2030-02-01T00:00:00Z"));
+    // What the shop needs to price a card: the active combinations, and every category with its parents.
+    expect(en1.variantIds.slice().sort()).toEqual(dress.variants.map((v) => v.variantId).sort());
+    expect(en1.categoryIds.slice().sort()).toEqual([w.dresses, w.women].sort());
 
     const fa1 = ok(await catalog.storefront.listProducts({ locale: "fa" })).items.find((p) => p.id === dress.productId)!;
     expect([fa1.name, fa1.slug, fa1.image?.alt, fa1.colors[0]?.label]).toEqual(["پیراهن مجلسی", "پیراهن-مجلسی", "پیراهن قرمز", "قرمز"]);
@@ -281,6 +284,19 @@ describe("listing products", () => {
   });
 });
 
+describe("whether anything is published", () => {
+  it("is false until a product is published, and false again when it is archived", async () => {
+    const w = await world();
+    expect(await catalog.storefront.hasPublishedProducts()).toBe(false);
+    await draft(w);
+    expect(await catalog.storefront.hasPublishedProducts()).toBe(false);
+    const sc = await scarf(w, "2030-03-01T00:00:00Z");
+    expect(await catalog.storefront.hasPublishedProducts()).toBe(true);
+    ok(await catalog.products.archive(manager(), { productId: sc.productId, expectedVersion: sc.version }));
+    expect(await catalog.storefront.hasPublishedProducts()).toBe(false);
+  });
+});
+
 describe("product page", () => {
   it("returns the full public view without internal data", async () => {
     const w = await world();
@@ -290,6 +306,8 @@ describe("product page", () => {
     expect(product).toMatchObject({ id: dress.productId, slug: "evening-dress", name: "Evening dress", description: "Cotton", seoTitle: "Evening dress | House", slugs: { fa: "پیراهن-مجلسی", en: "evening-dress" } });
     expect(product.brand).toMatchObject({ key: "house", name: "House" });
     expect(product.breadcrumb.map((c) => c.slug)).toEqual(["women", "dresses"]);
+    // A category discount covers subcategories, so the product counts as being in each parent too.
+    expect(product.categoryIds.slice().sort()).toEqual([w.dresses, w.women].sort());
     expect(product.axes.map((a) => [a.key, a.kind, a.name, a.values.map((x) => x.label)])).toEqual([
       ["color", "color", "Colour", ["Red", "Blue"]],
       ["size_women", "size", "Size", ["Small", "Medium"]],

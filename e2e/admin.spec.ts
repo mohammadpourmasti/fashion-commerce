@@ -364,7 +364,15 @@ test.describe("admin with a prepared database", () => {
       await form.getByRole("button").click();
       await expect(form.getByRole("status")).toHaveText("Added.");
     }
-    await add("Categories", { nameFa: `کت ${unique}`, nameEn: `Jackets ${unique}` });
+    // The first category is one of the store's collections, so its products appear on that page of the shop.
+    const categoryForm = page.getByRole("region", { name: "Categories", exact: true }).locator("form").last();
+    await categoryForm.locator('[name="nameFa"]').fill(`کت ${unique}`);
+    await categoryForm.locator('[name="nameEn"]').fill(`Jackets ${unique}`);
+    await categoryForm.locator('[name="collection"]').selectOption({ label: "Women" });
+    await categoryForm.getByRole("button").click();
+    await expect(categoryForm.getByRole("status")).toHaveText("Added.");
+    // A collection can have one category only: "Women" is no longer offered.
+    await expect(categoryForm.locator('[name="collection"] option', { hasText: "Women" })).toHaveCount(0);
     await add("Colours", { nameFa: `شتری ${unique}`, nameEn: `Camel ${unique}`, swatch: "#b58a5c" });
     await add("Sizes", { nameFa: `S-${unique}` });
     await add("Sizes", { nameFa: `M-${unique}` });
@@ -491,12 +499,45 @@ test.describe("admin with a prepared database", () => {
     await page.goto(editorUrl);
     const priced = page.getByRole("region", { name: "Price and stock" }).locator("li").first();
     await expect(priced).toContainText(`With the discount “Winter ${unique}”: 4,365,000 toman`);
+
+    // The shop shows the same price: the card on the collection page, then the product page, where the
+    // size decides the price and what is in stock. Nothing can be ordered yet, and the page says so.
+    const firstIsSmall = (await page.getByRole("region", { name: "Price and stock" }).locator("li").first().textContent())!.includes(`S-${unique}`);
+    await page.goto("/en/women");
+    const card = page.getByRole("link").filter({ hasText: `Ava blazer ${unique}` });
+    await expect(card).toContainText("4,365,000 Toman");
+    await expect(card.locator("s")).toContainText("4,850,000 Toman");
+    await expect(card.locator("img")).toHaveAttribute("src", /^\/media\/p\/[0-9a-f]{2}\/[0-9a-f]{64}-480\.webp$/);
+    await card.click();
+    await expect(page).toHaveURL(/\/en\/products\//);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Ava blazer ${unique}`);
+    const price = page.getByRole("status").filter({ hasText: "Toman" });
+    // Only one size can be bought, so the price is that size's, not "from" a lower one that is sold out.
+    await expect(price).toContainText("4,365,000 Toman");
+    await expect(price).not.toContainText("From");
+    await expect(price).toContainText("Choose your options to see what is in stock.");
+    const inStockSize = firstIsSmall ? `S-${unique}` : `M-${unique}`;
+    const emptySize = firstIsSmall ? `M-${unique}` : `S-${unique}`;
+    await expect(page.getByText(`${emptySize}`, { exact: true }).locator("xpath=..")).toContainText("(Sold out)");
+    await page.getByText(inStockSize, { exact: true }).click();
+    await expect(price).toContainText("4,365,000 Toman");
+    await expect(price).toContainText("In stock");
+    await expect(price).toContainText(`Discount: Winter ${unique}`);
+    await page.getByText(emptySize, { exact: true }).click();
+    await expect(price).toContainText("Sold out");
+    await expect(page.getByText("Ordering online is not open yet.")).toBeVisible();
+    await expect(page.locator('img[src^="/media/p/"]').first()).toBeVisible();
+
     await page.goto("/en/admin/discounts");
     await discount.getByRole("button", { name: /^Pause/ }).click();
     await expect(discount).toContainText("Paused");
     await page.goto(editorUrl);
     await expect(priced.locator('[name="price"]')).toHaveValue("4850000");
     await expect(priced).not.toContainText("With the discount");
+    // Paused, the shop is back to the normal price, with nothing crossed out.
+    await page.goto("/en/women");
+    await expect(card).toContainText("4,850,000 Toman");
+    await expect(card.locator("s")).toHaveCount(0);
 
     // A product with one version only: no colours or sizes to change later, and no button that cannot work.
     await page.goto("/en/admin/products");

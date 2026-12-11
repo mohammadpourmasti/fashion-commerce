@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
+import { collectionCategoryKey, collections } from "@/app/[locale]/_components/categories";
 import { findAxis, getCatalog } from "@/composition/catalog";
 import type { AttributeValueView, CategoryView } from "@/modules/catalog";
 import type { Locale } from "@/shared/i18n/config";
@@ -165,6 +166,7 @@ async function Taxonomy() {
     );
   }
 
+  const takenKeys = new Set(data.categories.map((c) => c.key));
   const childrenOf = (parentId: string | null) => data.categories.filter((c) => c.parentId === parentId).sort((a, b) => a.position - b.position);
 
   /** The categories under a parent, each with its own categories nested inside it. */
@@ -258,6 +260,13 @@ async function Taxonomy() {
             <>
               <NameFields copy={copy} />
               <Select label={copy.categories.parent} name="parentId" options={[{ value: "", label: copy.categories.topLevel }, ...parentChoices(null, 0)]} className="sm:max-w-sm" />
+              <Select
+                label={copy.categories.collection}
+                name="collection"
+                options={[{ value: "", label: copy.categories.collectionNone }, ...collections.filter((c) => !takenKeys.has(collectionCategoryKey(c.slug))).map((c) => ({ value: c.slug, label: dict.nav[c.slug] }))]}
+                className="sm:max-w-sm"
+              />
+              <p className="max-w-prose text-xs text-muted">{copy.categories.collectionHint}</p>
             </>,
           )}
         </Panel>

@@ -865,3 +865,28 @@ required at creation; publishing, variants, axes, images, listing and search sta
 
 - The store shows discounted prices in 3E. Codes can be made now but nobody can enter one until checkout exists; the page says so. Use limits per code come with orders.
 - The earlier price of a variant (ADR-042) stays independent: a discount applies to the current price.
+
+## ADR-045 — The shop shows real prices, stock, discounts and pictures (CC-3E)
+
+**Status:** Accepted · 2026-12-12 · adds to ADR-031, ADR-036, ADR-042, ADR-043 and ADR-044 · no migration, no dependency
+
+**Context:** The owner can now add products, pictures, prices, stock and discounts, but the shop showed none of it: cards had no price or picture, the product page was a title, and in development and preview the sample catalogue (ADR-036) hid every real product.
+
+**Decision:**
+
+- *Public reads.* The shop reads prices and stock through two public services that need no permission, like the rest of the storefront: `createStorefrontPrices` (commerce) and `createStorefrontStock` (inventory). The panel's permissioned services are not used by the shop. They give only what a shopper may see: a price that exists, the best discount running now, and a stock wording; never a code discount (a code is typed at checkout), a paused or finished discount, or an exact count above the low-stock line.
+- *The price a shopper sees* is the owner's price, or the price after the best running discount (never stacked, ADR-044) with the price it started from crossed out. With no discount, the owner's own "earlier price" is crossed out if there is one. A combination without a price is not for sale and has none shown. The card says "from" when other combinations cost more, and names the cheapest one that is in stock; if none is, it names the cheapest and says "sold out".
+- *Stock wording.* "In stock" above three pieces, "Only N left" at three or fewer (`LOW_STOCK_AT`), "Sold out" at zero or when never counted. It is on hand minus reserved, never below zero. The panel shows exact counts; the shop does not.
+- *Categories.* A category discount covers subcategories, so the catalog's storefront reads give each card and product `categoryIds` (its categories and all their parents, visible or not) and the active `variantIds`. The composition layer (`src/composition/shop-offers.ts`) joins catalog, prices and stock for a page.
+- *Collections.* The shop has four fixed collection pages, found by category key (`women`, `kids`, `accessories`, `underwear`). Staff did not choose keys, so no category could match. A new top-level category may now be made one of these collections ("Shown in the store as"); it takes the fixed key, and only collections without a category are offered. Its products, with those of its subcategories, appear on that page. Existing categories keep their keys; to use one as a collection, make a new category.
+- *Pictures.* Cards use the 480 px copy, the product page the large one, both through `/media/` (ADR-043). The page shows the pictures of the picked colour and those that belong to every colour. A product without a picture shows the neutral frame, never campaign photography.
+- *The product page* lets a shopper pick colour and size; the price, the discount's name and the stock follow the pick, an option with nothing to buy is marked "sold out", and a combination that does not exist says so. There is no "add to bag": ordering needs checkout and payment, and the page says that ordering is not open yet.
+- *Sample catalogue.* It is shown only where ADR-036 allows it (development, preview) and only while nothing real is published. As soon as one product is published the real catalogue replaces it on the collection pages and the home page, so the owner sees their own products. Without a readable database the sample is shown where allowed, as before. Production never shows it. Search, bag, wish list and checkout still work on the sample catalogue only (they have no real products yet).
+- *Home page.* With real products the row under the hero is titled "New in" and shows the five newest published ones; it is never called "best sellers", as there is no sales data.
+
+**Consequences:**
+
+- Orders are the next big step: a real bag and checkout, and payment. Until then the shop is a catalogue.
+- Search is not yet over real products.
+- Only running discounts are read, at most 500; a shop with more running at once would ignore the extra ones.
+- A picture or price read that fails shows the page as unavailable, as the catalog read does.

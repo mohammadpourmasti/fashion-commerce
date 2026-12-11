@@ -4,11 +4,11 @@ import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { Container } from "@/shared/ui";
 import { CollectionProducts } from "../collection-products";
 import type { CollectionSlug } from "../categories";
-import { demoStoreEnabled } from "./demo-enabled";
 import { demoListing } from "./demo-views";
 import { Listing } from "./listing";
+import { shopShowsDemo } from "./shop-mode";
 
-/** Demo products in development and preview; the real catalogue in production (ADR-036). */
+/** The real catalogue; sample products only in development and preview while nothing is published (ADR-036, ADR-045). */
 export async function CollectionContent(props: {
   slug: CollectionSlug;
   locale: Locale;
@@ -16,7 +16,7 @@ export async function CollectionContent(props: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   await connection();
-  if (!demoStoreEnabled()) {
+  if (!(await shopShowsDemo())) {
     return (
       <Container className="py-12 sm:py-16">
         <CollectionProducts {...props} />

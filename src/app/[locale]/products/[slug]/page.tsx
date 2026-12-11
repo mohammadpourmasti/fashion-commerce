@@ -2,21 +2,25 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
-import type { StorefrontProduct } from "@/modules/catalog";
+import { loadProductOffers, type ProductOffers } from "@/composition/shop-offers";
+import type { StorefrontAttribute, StorefrontProduct } from "@/modules/catalog";
 import { localeMeta, locales, type Locale } from "@/shared/i18n/config";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
+import { thumbKeyOf } from "@/shared/storage/storage";
 import { ButtonLink, Container, Eyebrow, Heading } from "@/shared/ui";
 import { Breadcrumb } from "../../_components/breadcrumb";
 import { getCatalog } from "../../_components/catalog";
+import { ProductChoices } from "../../_components/product-choices";
 import { decodeSlug, productHref } from "../../_components/product-url";
 
-type Loaded = { status: "ok"; product: StorefrontProduct } | { status: "missing" } | { status: "unavailable" };
+type Loaded = { status: "ok"; product: StorefrontProduct; offers: ProductOffers } | { status: "missing" } | { status: "unavailable" };
 
 /** Deduplicated per request: the page and `generateMetadata` share one catalog read. */
 const load = cache(async (slug: string, locale: Locale): Promise<Loaded> => {
   try {
     const result = await getCatalog().storefront.getProduct({ locale, slug });
-    return result.ok ? { status: "ok", product: result.value } : { status: "missing" };
+    if (!result.ok) return { status: "missing" };
+    return { status: "ok", product: result.value, offers: await loadProductOffers(result.value) };
   } catch (error) {
     // Missing DATABASE_URL, connection failure, timeout: never crash the page; log the message only.
     console.error("[storefront] catalog unavailable:", error instanceof Error ? error.message : "unknown error");
@@ -51,10 +55,25 @@ export async function generateMetadata(props: PageProps<"/[locale]/products/[slu
   };
 }
 
+/** One descriptive attribute as a line of text, in the shopper's language. */
+function attributeText(attribute: StorefrontAttribute, yes: string, no: string): string {
+  switch (attribute.type) {
+    case "select":
+      return attribute.values.join(", ");
+    case "number":
+      return attribute.unit ? `${attribute.number} ${attribute.unit}` : attribute.number;
+    case "boolean":
+      return attribute.boolean ? yes : no;
+    case "text":
+      return attribute.text;
+  }
+}
+
 /**
- * Minimal real product route (the full product page is the next step): resolves the product,
- * redirects to the canonical slug of the current locale, and shows breadcrumb, brand, name and
- * description. No price, stock or images are invented.
+ * The real product page (ADR-045): resolves the product, redirects to the canonical slug of the
+ * current locale, and shows breadcrumb, pictures, brand, name, the price and stock of each
+ * colour and size, description and details. Nothing is invented: a combination without a price
+ * says so, and there is no way to order yet.
  */
 async function Product({ params }: { params: PageProps<"/[locale]/products/[slug]">["params"] }) {
   await connection();
@@ -79,8 +98,9 @@ async function Product({ params }: { params: PageProps<"/[locale]/products/[slug
     );
   }
 
-  const { product } = loaded;
+  const { product, offers } = loaded;
   if (product.slug !== slug) redirect(productHref(locale, product.slug));
+  const copy = dict.productPage;
 
   return (
     <Container className="py-8 sm:py-12">
@@ -92,12 +112,42 @@ async function Product({ params }: { params: PageProps<"/[locale]/products/[slug
           { label: product.name },
         ]}
       />
-      <div className="mt-10 max-w-2xl">
-        {product.brand ? <Eyebrow>{product.brand.name}</Eyebrow> : null}
-        <Heading as="h1" level="headline" className="mt-3 text-espresso">
-          {product.name}
-        </Heading>
-        {product.description ? <p className="mt-6 max-w-prose text-lead text-muted">{product.description}</p> : null}
+      <div className="mt-8">
+        <ProductChoices
+          axes={product.axes.map((a) => ({ id: a.attributeId, kind: a.kind, name: a.name, values: a.values.map((v) => ({ id: v.valueId, label: v.label, swatchHex: v.swatchHex })) }))}
+          variants={product.variants.map((v) => ({ id: v.id, valueIds: v.valueIds }))}
+          prices={offers.quotes}
+          stock={offers.availability}
+          pictures={product.images.map((i) => ({ id: i.id, src: `/media/${i.storageKey}`, thumb: `/media/${thumbKeyOf(i.storageKey)}`, alt: i.alt ?? product.name, colorValueId: i.colorValueId, width: i.width, height: i.height }))}
+          locale={locale}
+          copy={copy}
+          header={
+            <>
+              {product.brand ? <Eyebrow>{product.brand.name}</Eyebrow> : null}
+              <Heading as="h1" level="headline" className="mt-3 text-espresso">
+                {product.name}
+              </Heading>
+            </>
+          }
+          details={
+            <>
+              {product.description ? <p className="max-w-prose leading-relaxed text-muted">{product.description}</p> : null}
+              {product.attributes.length ? (
+                <>
+                  <h2 className="mt-6 text-sm font-medium text-espresso">{copy.details}</h2>
+                  <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+                    {product.attributes.map((a) => (
+                      <div key={a.attributeId} className="contents">
+                        <dt className="text-stone-ink">{a.name}</dt>
+                        <dd>{attributeText(a, copy.yes, copy.no)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </>
+              ) : null}
+            </>
+          }
+        />
       </div>
     </Container>
   );

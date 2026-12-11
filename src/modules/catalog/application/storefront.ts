@@ -88,6 +88,10 @@ export interface ProductCard {
   readonly image: StorefrontImage | null;
   /** Colours offered by variants that are still active. */
   readonly colors: readonly StorefrontValue[];
+  /** The variants a shopper may buy (active ones), so a price and stock can be looked up for the card. */
+  readonly variantIds: readonly string[];
+  /** Every category the product is in, and all their parents: what a category discount applies to (ADR-044). */
+  readonly categoryIds: readonly string[];
   readonly publishedAt: Date;
 }
 
@@ -137,6 +141,8 @@ export interface StorefrontProduct {
   readonly variants: readonly StorefrontVariant[];
   readonly images: readonly StorefrontImage[];
   readonly attributes: readonly StorefrontAttribute[];
+  /** Every category the product is in, and all their parents: what a category discount applies to (ADR-044). */
+  readonly categoryIds: readonly string[];
   readonly publishedAt: Date;
 }
 
@@ -288,6 +294,24 @@ async function loadImages(db: Db, productIds: readonly string[], locale: string)
   return byProduct;
 }
 
+/**
+ * Every category each product is in, with all their parents (a discount on a category covers its
+ * subcategories). Parents are followed through the whole tree, visible or not: a discount is the
+ * owner's rule about a category, whatever the shop currently shows.
+ */
+async function categoryClosure(db: Db, productIds: readonly string[]): Promise<Map<string, string[]>> {
+  if (productIds.length === 0) return new Map();
+  const own = await db.select({ productId: productCategories.productId, categoryId: productCategories.categoryId }).from(productCategories).where(inArray(productCategories.productId, [...productIds]));
+  const parentOf = new Map((await db.select({ id: categories.id, parentId: categories.parentId }).from(categories)).map((c) => [c.id, c.parentId]));
+  const result = new Map<string, string[]>();
+  for (const [productId, rows] of groupBy(own, (r) => r.productId)) {
+    const ids = new Set<string>();
+    for (const { categoryId } of rows) for (let at: string | null | undefined = categoryId; at && !ids.has(at); at = parentOf.get(at)) ids.add(at);
+    result.set(productId, [...ids]);
+  }
+  return result;
+}
+
 async function valueLabels(db: Db, valueIds: readonly string[], locale: string): Promise<Map<string, string>> {
   if (valueIds.length === 0) return new Map();
   const rows = groupBy(await db.select().from(attributeValueTranslations).where(inArray(attributeValueTranslations.valueId, [...valueIds])), (r) => r.valueId);
@@ -348,6 +372,8 @@ export function createStorefrontService({ pool }: CatalogDeps) {
     const translations = groupBy(await db.select().from(productTranslations).where(inArray(productTranslations.productId, ids)), (t) => t.productId);
     const images = await loadImages(db, ids, locale);
     const axes = await usedAxisValues(db, ids, locale);
+    const closure = await categoryClosure(db, ids);
+    const activeVariants = groupBy(await db.select({ id: variants.id, productId: variants.productId }).from(variants).where(and(inArray(variants.productId, ids), eq(variants.status, "active"))).orderBy(asc(variants.position), asc(variants.id)), (v) => v.productId);
     const brandIds = [...new Set(rows.flatMap((r) => (r.brandId ? [r.brandId] : [])))];
     const brandRows = brandIds.length ? await db.select({ id: brands.id, key: brands.key }).from(brands).where(inArray(brands.id, brandIds)) : [];
     const brandNames = brandIds.length ? groupBy(await db.select().from(brandTranslations).where(inArray(brandTranslations.brandId, brandIds)), (t) => t.brandId) : new Map();
@@ -366,6 +392,8 @@ export function createStorefrontService({ pool }: CatalogDeps) {
           brand: r.brandId ? (brandOf.get(r.brandId) ?? null) : null,
           image: images.get(r.id)?.[0] ?? null,
           colors: axes.get(r.id)?.find((a) => a.kind === "color")?.values ?? [],
+          variantIds: (activeVariants.get(r.id) ?? []).map((v) => v.id),
+          categoryIds: closure.get(r.id) ?? [],
           publishedAt: r.publishedAt,
         },
       ];
@@ -421,6 +449,12 @@ export function createStorefrontService({ pool }: CatalogDeps) {
       });
       if (!result) return notFound("categoryId");
       return valid({ ...result, page, pageSize });
+    },
+
+    /** Whether the shop has at least one published product: the shop shows the real catalogue instead of the sample one (ADR-045). */
+    async hasPublishedProducts(): Promise<boolean> {
+      const [row] = await createDatabase(pool).select({ found: sql<number>`1` }).from(products).where(and(eq(products.status, "active"), isNotNull(products.publishedAt))).limit(1);
+      return row !== undefined;
     },
 
     /**
@@ -512,6 +546,7 @@ export function createStorefrontService({ pool }: CatalogDeps) {
           variants: variantRows.map((v) => ({ id: v.id, position: v.position, valueIds: [v.v1, v.v2, v.v3].filter((x): x is string => x !== null) })),
           images,
           attributes: await descriptiveAttributes(db, match.id, input.locale),
+          categoryIds: (await categoryClosure(db, [match.id])).get(match.id) ?? [],
           publishedAt: match.publishedAt,
         };
       });

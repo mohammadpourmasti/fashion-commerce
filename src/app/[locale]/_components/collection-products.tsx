@@ -7,7 +7,8 @@ import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { ButtonLink, Heading } from "@/shared/ui";
 import { Breadcrumb } from "./breadcrumb";
 import { getCatalog } from "./catalog";
-import { demoStoreEnabled } from "./shop/demo-enabled";
+import { loadCardOffers, type CardOffer } from "@/composition/shop-offers";
+import { shopShowsDemo } from "./shop/shop-mode";
 import { Pagination } from "./pagination";
 import { ProductCard } from "./product-card";
 import { HangerIcon } from "./icons";
@@ -21,7 +22,7 @@ type CategoryOutcome =
   | { status: "unavailable" };
 
 type PageOutcome =
-  | { status: "ok"; page: ProductPage; totalPages: number }
+  | { status: "ok"; page: ProductPage; totalPages: number; offers: ReadonlyMap<string, CardOffer> }
   | { status: "empty" }
   | { status: "out-of-range" }
   | { status: "unavailable" };
@@ -66,7 +67,7 @@ async function loadPage(slug: CollectionSlug, locale: Locale, page: number): Pro
     const { items, total, pageSize } = result.value;
     if (total === 0) return { status: "empty" };
     if (items.length === 0) return { status: "out-of-range" };
-    return { status: "ok", page: result.value, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
+    return { status: "ok", page: result.value, totalPages: Math.max(1, Math.ceil(total / pageSize)), offers: await loadCardOffers(items) };
   } catch (error) {
     return failed(error);
   }
@@ -94,7 +95,7 @@ function Notice({ title, body, locale, dict }: { title: string; body: string; lo
   );
 }
 
-/** Reads the catalog at request time (never during prerender) and renders one page of the collection's products. */
+/** Reads the catalog at request time (never during prerender) and renders one page of the collection's products, with their prices and stock. */
 export async function CollectionProducts({
   slug,
   locale,
@@ -126,7 +127,7 @@ export async function CollectionProducts({
       <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4">
         {outcome.page.items.map((p) => (
           <li key={p.id}>
-            <ProductCard product={p} locale={locale} dict={dict} />
+            <ProductCard product={p} offer={outcome.offers.get(p.id)} locale={locale} dict={dict} />
           </li>
         ))}
       </ul>
@@ -142,8 +143,8 @@ export async function CollectionProducts({
  */
 export async function CollectionBreadcrumb({ slug, locale, dict }: { slug: CollectionSlug; locale: Locale; dict: Dictionary }) {
   await connection();
-  // The demo storefront (ADR-036) has no database, so it uses the static collection name.
-  const category = demoStoreEnabled() ? null : await loadCategory(slug, locale);
+  // The sample shop (ADR-036) has no database, so it uses the static collection name.
+  const category = (await shopShowsDemo()) ? null : await loadCategory(slug, locale);
   const path = category?.status === "ok" ? category.path : [];
   const items = path.length ? path.map((node) => ({ label: node.name })) : [{ label: collectionName(dict, slug) }];
   return <Breadcrumb label={dict.nav.breadcrumb} items={[{ label: dict.nav.home, href: `/${locale}` }, ...items]} />;
