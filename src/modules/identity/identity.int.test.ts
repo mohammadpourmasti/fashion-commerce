@@ -493,3 +493,115 @@ describe("RBAC", () => {
     ).toBe(1);
   });
 });
+
+describe("staff list, roles and the audit log", () => {
+  async function setup() {
+    await owner();
+    const ownerCtx = (await auth(await sessionFor("owner@example.com"))).context;
+    await identity.users.createUser(ownerCtx, { email: "staff@example.com", displayName: "Sara", password: PASSWORD });
+    const id = (await db.pool.query("SELECT id FROM users WHERE email_normalized = 'staff@example.com'")).rows[0].id as string;
+    const staffCtx = async (ip: string) => (await auth(await sessionFor("staff@example.com", ip))).context;
+    return { ownerCtx, id, staffCtx };
+  }
+
+  it("lists accounts with their global roles, and needs identity:users.read", async () => {
+    const { ownerCtx, id, staffCtx } = await setup();
+    await identity.users.assignRole(ownerCtx, { userId: id, roleKey: "identity_admin" });
+    const list = await identity.users.list(ownerCtx);
+    expect(list.map((u) => [u.email, u.status, u.roleKeys])).toEqual([
+      ["owner@example.com", "active", ["owner"]],
+      ["staff@example.com", "active", ["identity_admin"]],
+    ]);
+    expect(list[1]?.displayName).toBe("Sara");
+    expect((await identity.users.roles(ownerCtx)).map((r) => r.key)).toEqual(["identity_admin", "owner"]);
+    await identity.users.revokeRole(ownerCtx, { userId: id, roleKey: "identity_admin" });
+    await expect(identity.users.list(await staffCtx("198.51.100.20"))).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("setRoles makes the roles exactly the ones given, audits each change, and leaves scoped grants alone", async () => {
+    const { ownerCtx, id } = await setup();
+    const [{ id: adminRole }] = (await db.pool.query("SELECT id FROM roles WHERE key = 'identity_admin'")).rows;
+    await db.pool.query("INSERT INTO user_roles (user_id, role_id, scope_type, scope_id) VALUES ($1, $2, 'branch', 'tehran')", [id, adminRole]);
+
+    expect(await identity.users.setRoles(ownerCtx, { userId: id, roleKeys: ["identity_admin", "identity_admin"] })).toEqual({ ok: true, added: 1, removed: 0 });
+    expect(await identity.users.setRoles(ownerCtx, { userId: id, roleKeys: ["identity_admin"] })).toEqual({ ok: true, added: 0, removed: 0 });
+    expect(await identity.users.setRoles(ownerCtx, { userId: id, roleKeys: [] })).toEqual({ ok: true, added: 0, removed: 1 });
+    expect(await count("SELECT count(*) AS n FROM user_roles WHERE user_id = $1 AND scope_type = 'branch'", [id])).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM audit_events WHERE type = 'identity.role.assign' AND metadata->>'role' = 'identity_admin'")).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM audit_events WHERE type = 'identity.role.revoke' AND metadata->>'role' = 'identity_admin'")).toBe(1);
+  });
+
+  it("setRoles changes nothing when a role does not exist, and needs identity:roles.manage", async () => {
+    const { ownerCtx, id, staffCtx } = await setup();
+    expect(await identity.users.setRoles(ownerCtx, { userId: id, roleKeys: ["identity_admin", "no_such_role"] })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await count("SELECT count(*) AS n FROM user_roles WHERE user_id = $1", [id])).toBe(0);
+    expect(await identity.users.setRoles(ownerCtx, { userId: "00000000-0000-7000-8000-000000000000", roleKeys: [] })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    await identity.users.assignRole(ownerCtx, { userId: id, roleKey: "identity_admin" });
+    await expect(identity.users.setRoles(await staffCtx("198.51.100.21"), { userId: id, roleKeys: ["owner"] })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("setRoles keeps the last owner", async () => {
+    const { ownerCtx, id } = await setup();
+    const ownerId = (await db.pool.query("SELECT id FROM users WHERE email_normalized = 'owner@example.com'")).rows[0].id as string;
+    expect(await identity.users.setRoles(ownerCtx, { userId: ownerId, roleKeys: [] })).toMatchObject({ ok: false, error: { code: "last_owner" } });
+    expect(await identity.users.setRoles(ownerCtx, { userId: id, roleKeys: ["owner"] })).toMatchObject({ ok: true });
+    expect(await identity.users.setRoles(ownerCtx, { userId: ownerId, roleKeys: [] })).toMatchObject({ ok: true, removed: 1 });
+  });
+
+  it("reads the log newest first with the people named, in pages that do not repeat or skip", async () => {
+    const { ownerCtx, id, staffCtx } = await setup();
+    // Enough entries for three pages: every refusal is one entry.
+    const ctx = await staffCtx("198.51.100.22");
+    for (let i = 0; i < 105; i += 1) await ctx.authorize(IDENTITY_PERMISSIONS.usersManage).catch(() => undefined);
+    const first = await identity.auditLog.list(ownerCtx);
+    expect(first.entries).toHaveLength(50);
+    expect(first.next).not.toBeNull();
+    expect(first.entries[0]).toMatchObject({ type: "authz.denied", outcome: "denied", actor: { type: "user", label: "staff@example.com" } });
+    expect(first.entries[0]?.metadata).toMatchObject({ permission: IDENTITY_PERMISSIONS.usersManage });
+
+    const second = await identity.auditLog.list(ownerCtx, { before: first.next! });
+    const third = await identity.auditLog.list(ownerCtx, { before: second.next! });
+    const ids = [...first.entries, ...second.entries, ...third.entries].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe(await count("SELECT count(*) AS n FROM audit_events"));
+    expect(third.next).toBeNull();
+    const created = third.entries.find((e) => e.type === "identity.user.create");
+    expect(created).toMatchObject({ actor: { label: "owner@example.com" }, subject: { type: "user", id, label: "staff@example.com" } });
+  });
+
+  it("lets only a role manager disable or enable an owner, while a staff administrator manages the others", async () => {
+    const { ownerCtx, id, staffCtx } = await setup();
+    await identity.users.createUser(ownerCtx, { email: "second@example.com", password: PASSWORD });
+    const second = (await db.pool.query("SELECT id FROM users WHERE email_normalized = 'second@example.com'")).rows[0].id as string;
+    await identity.users.setRoles(ownerCtx, { userId: second, roleKeys: ["owner"] });
+    await identity.users.setRoles(ownerCtx, { userId: id, roleKeys: ["identity_admin"] });
+    const admin = await staffCtx("198.51.100.24");
+
+    await expect(identity.users.setUserStatus(admin, { userId: second, status: "disabled" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(await identity.users.setUserStatus(ownerCtx, { userId: second, status: "disabled" })).toMatchObject({ ok: true });
+    await expect(identity.users.setUserStatus(admin, { userId: second, status: "active" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(await count("SELECT count(*) AS n FROM users WHERE id = $1 AND status = 'disabled'", [second])).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM audit_events WHERE type = 'authz.denied' AND actor_id = $1", [id])).toBe(2);
+    expect(await identity.users.setUserStatus(ownerCtx, { userId: second, status: "active" })).toMatchObject({ ok: true });
+
+    await identity.users.setRoles(ownerCtx, { userId: second, roleKeys: [] });
+    expect(await identity.users.setUserStatus(admin, { userId: second, status: "disabled" })).toMatchObject({ ok: true });
+  });
+
+  it("treats an id that is not one as an account that does not exist", async () => {
+    const { ownerCtx } = await setup();
+    expect(await identity.users.setRoles(ownerCtx, { userId: "x", roleKeys: [] })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await identity.users.setUserStatus(ownerCtx, { userId: "x", status: "disabled" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
+  it("ignores a cursor that is not one, and needs identity:audit.read", async () => {
+    const { ownerCtx, staffCtx } = await setup();
+    const newest = await identity.auditLog.list(ownerCtx);
+    expect(await identity.auditLog.list(ownerCtx, { before: "x'; DROP TABLE users;--" })).toEqual(newest);
+    const id = "00000000-0000-7000-8000-000000000000";
+    for (const at of ["2030-99-99 10:00:00+00", "2030-02-30 10:00:00+00", "2030-01-01 25:00:00+00", "2030-01-01 10:00:00+99"]) {
+      expect(await identity.auditLog.list(ownerCtx, { before: `${at}|${id}` })).toEqual(newest);
+    }
+    await expect(identity.auditLog.list(await staffCtx("198.51.100.23"))).rejects.toMatchObject({ code: "forbidden" });
+  });
+});

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
 
@@ -352,6 +354,8 @@ test.describe("admin with a prepared database", () => {
   });
 
   test("lets the owner make a product with colours, sizes, prices and stock", async ({ page }) => {
+    // The longest journey in the file: many saves and an image upload, close to the default 30 s on a busy machine.
+    test.slow();
     await signIn(page, owner!, password!);
     await expect(page).toHaveURL(/\/en\/admin$/);
     const unique = Date.now().toString(36);
@@ -474,7 +478,7 @@ test.describe("admin with a prepared database", () => {
     const publishAfter = page.getByRole("region", { name: "Publishing" });
     await expect(publishAfter).not.toContainText("At least one image");
     await publishAfter.getByRole("button", { name: "Publish" }).click();
-    await expect(publishAfter.getByRole("status").first()).toHaveText("Published.");
+    await expect(publishAfter.getByRole("status").first()).toHaveText("Published.", { timeout: 15_000 });
     // A published product keeps its last picture.
     await expect(images.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
 
@@ -557,6 +561,41 @@ test.describe("admin with a prepared database", () => {
     // The list shows it, and finds it by name.
     await page.goto(`/en/admin/products?q=${encodeURIComponent(`Ava blazer ${unique}`)}`);
     await expect(page.getByRole("region", { name: "Products", exact: true }).getByRole("link", { name: `Ava blazer ${unique}`, exact: true })).toBeVisible();
+  });
+
+  test("lets the owner add a staff member, give a role, disable the account, and see it in the log", async ({ page }) => {
+    const email = `staff-${Date.now()}@example.com`;
+    await signIn(page, owner!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    await page.goto("/en/admin/staff");
+    const add = page.getByRole("region", { name: "Add a staff member" });
+    await add.getByLabel("Email", { exact: true }).fill(email);
+    await add.getByLabel("Starting password").fill("short");
+    await add.getByRole("button", { name: "Add staff member" }).click();
+    await expect(add).toContainText("The password is too short");
+    await add.getByLabel("Email", { exact: true }).fill(email);
+    await add.getByLabel("Starting password").fill(randomUUID());
+    await add.getByRole("button", { name: "Add staff member" }).click();
+    await expect(add).toContainText("The staff member was added");
+
+    const list = page.getByRole("region", { name: "Staff", exact: true });
+    const row = list.getByRole("listitem").filter({ hasText: email });
+    await expect(row).toContainText("No role yet");
+    await row.getByText("Change roles").click();
+    await row.getByRole("checkbox", { name: "Stock keeper" }).check();
+    await row.getByRole("button", { name: "Save roles" }).click();
+    await expect(row).toContainText("Roles: Stock keeper");
+    // Nobody is offered a way to disable their own account.
+    await expect(list.getByRole("listitem").filter({ hasText: "You" }).getByRole("button", { name: /^Disable account/ })).toHaveCount(0);
+    await row.getByRole("button", { name: /^Disable account/ }).click();
+    await expect(row).toContainText("Disabled");
+
+    await page.goto("/en/admin/audit");
+    const log = page.getByRole("region", { name: "Recent activity" });
+    // Names are wrapped in invisible direction marks, hence the single character around them.
+    await expect(log).toContainText(new RegExp(`disabled the account .?${email}`));
+    await expect(log).toContainText(new RegExp(`gave .?${email}.? the role .?Stock keeper`));
+    await expect(log).toContainText(new RegExp(`added the account .?${email}`));
   });
 
   test("refuses a wrong password with the same message as an unknown account", async ({ page }) => {

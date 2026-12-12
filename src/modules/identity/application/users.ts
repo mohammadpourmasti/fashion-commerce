@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 
 import { createDatabase } from "@/shared/db/client";
@@ -23,6 +23,28 @@ export type IdentityError =
   | { code: "not_found" }
   | { code: "owner_exists" }
   | { code: "last_owner" };
+
+const USER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The staff list shows at most this many accounts. */
+const STAFF_LIMIT = 500;
+
+export interface StaffMember {
+  readonly id: string;
+  readonly email: string;
+  readonly displayName: string | null;
+  readonly status: "active" | "disabled";
+  readonly createdAt: Date;
+  /** Roles held everywhere, sorted by key. */
+  readonly roleKeys: readonly string[];
+}
+
+export interface RoleView {
+  readonly key: string;
+  /** The English name stored with the role; screens translate it by key. */
+  readonly name: string;
+  readonly description: string;
+}
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: IdentityError };
 
@@ -117,6 +139,71 @@ export function createUserService({ pool, hasher, now }: UserServiceDeps) {
       });
     },
 
+    /** Everyone with a staff account, oldest first, with the roles they hold everywhere (global scope). */
+    async list(ctx: RequestContext): Promise<StaffMember[]> {
+      await ctx.authorize(IDENTITY_PERMISSIONS.usersRead, GLOBAL_SCOPE);
+      const db = createDatabase(pool);
+      const [people, grants] = await Promise.all([
+        db
+          .select({ id: users.id, email: users.email, displayName: users.displayName, status: users.status, createdAt: users.createdAt })
+          .from(users)
+          .orderBy(asc(users.createdAt), asc(users.id))
+          .limit(STAFF_LIMIT),
+        db
+          .select({ userId: userRoles.userId, roleKey: roles.key })
+          .from(userRoles)
+          .innerJoin(roles, eq(roles.id, userRoles.roleId))
+          .where(eq(userRoles.scopeType, "global")),
+      ]);
+      const held = new Map<string, string[]>();
+      for (const grant of grants) held.set(grant.userId, [...(held.get(grant.userId) ?? []), grant.roleKey]);
+      return people.map((p) => ({ ...p, status: p.status === "disabled" ? "disabled" : "active", roleKeys: (held.get(p.id) ?? []).sort() }));
+    },
+
+    /** The roles that exist, so a form can offer them. */
+    async roles(ctx: RequestContext): Promise<RoleView[]> {
+      await ctx.authorize(IDENTITY_PERMISSIONS.usersRead, GLOBAL_SCOPE);
+      return createDatabase(pool).select({ key: roles.key, name: roles.name, description: roles.description }).from(roles).orderBy(asc(roles.key));
+    },
+
+    /**
+     * Makes the person's global roles exactly `roleKeys`, in one transaction: either every change
+     * is made or none. Roles granted for one scope only are left alone.
+     */
+    async setRoles(ctx: RequestContext, input: { userId: string; roleKeys: readonly string[] }): Promise<Result<{ added: number; removed: number }>> {
+      await ctx.authorize(IDENTITY_PERMISSIONS.rolesManage, GLOBAL_SCOPE);
+      const wanted = [...new Set(input.roleKeys)];
+      // A forged id would be a database type error; it is simply an account that does not exist.
+      if (!USER_ID.test(input.userId)) return { ok: false, error: { code: "not_found" } };
+      return runInTransaction(pool, async (tx) => {
+        await tx.db.execute(sql`SELECT pg_advisory_xact_lock(${OWNER_LOCK})`);
+        const [user] = await tx.db.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).limit(1);
+        const known = wanted.length === 0 ? [] : await tx.db.select({ id: roles.id, key: roles.key }).from(roles).where(inArray(roles.key, wanted));
+        if (!user || known.length !== wanted.length) return { ok: false, error: { code: "not_found" } } as const;
+        const held = await tx.db
+          .select({ id: roles.id, key: roles.key })
+          .from(userRoles)
+          .innerJoin(roles, eq(roles.id, userRoles.roleId))
+          .where(and(eq(userRoles.userId, user.id), eq(userRoles.scopeType, "global")));
+        const add = known.filter((role) => !held.some((h) => h.id === role.id));
+        const remove = held.filter((role) => !wanted.includes(role.key));
+        if (remove.some((role) => role.key === OWNER_ROLE) && (await otherActiveOwners(tx.db, user.id)) === 0) {
+          return { ok: false, error: { code: "last_owner" } } as const;
+        }
+        const at = now();
+        const grantedBy = ctx.actor.kind === "user" ? ctx.actor.userId : null;
+        for (const role of add) {
+          await tx.db.insert(userRoles).values({ userId: user.id, roleId: role.id, grantedAt: at, grantedBy }).onConflictDoNothing();
+          await recordAudit(tx.db, { type: "identity.role.assign", actor: actorAudit(ctx.actor), subject: { type: "user", id: user.id }, outcome: "success", requestId: ctx.requestId, metadata: { role: role.key }, occurredAt: at });
+        }
+        for (const role of remove) {
+          await tx.db.delete(userRoles).where(and(eq(userRoles.userId, user.id), eq(userRoles.roleId, role.id), eq(userRoles.scopeType, "global")));
+          await recordAudit(tx.db, { type: "identity.role.revoke", actor: actorAudit(ctx.actor), subject: { type: "user", id: user.id }, outcome: "success", requestId: ctx.requestId, metadata: { role: role.key }, occurredAt: at });
+        }
+        return { ok: true, added: add.length, removed: remove.length } as const;
+      });
+    },
+
     async assignRole(ctx: RequestContext, input: { userId: string; roleKey: string }): Promise<Result<object>> {
       await ctx.authorize(IDENTITY_PERMISSIONS.rolesManage, GLOBAL_SCOPE);
       return runInTransaction(pool, async (tx) => {
@@ -152,13 +239,20 @@ export function createUserService({ pool, hasher, now }: UserServiceDeps) {
       });
     },
 
-    /** Disabling revokes every session of the user in the same transaction. */
+    /**
+     * Disabling revokes every session of the user in the same transaction. An owner's account can
+     * only be disabled or enabled by someone who may manage roles: doing either takes the owner's
+     * access away or gives it back.
+     */
     async setUserStatus(ctx: RequestContext, input: { userId: string; status: "active" | "disabled" }): Promise<Result<object>> {
       await ctx.authorize(IDENTITY_PERMISSIONS.usersManage, GLOBAL_SCOPE);
-      return runInTransaction(pool, async (tx) => {
+      if (!USER_ID.test(input.userId)) return { ok: false, error: { code: "not_found" } };
+      const mayManageRoles = await ctx.can(IDENTITY_PERMISSIONS.rolesManage, GLOBAL_SCOPE);
+      const result = await runInTransaction<Result<object> | "owner_only">(pool, async (tx) => {
         await tx.db.execute(sql`SELECT pg_advisory_xact_lock(${OWNER_LOCK})`);
         const [user] = await tx.db.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).limit(1);
         if (!user) return { ok: false, error: { code: "not_found" } } as const;
+        if (!mayManageRoles && (await holdsOwnerRole(tx.db, user.id))) return "owner_only" as const;
         const at = now();
         if (input.status === "disabled") {
           if ((await isActiveOwner(tx.db, user.id)) && (await otherActiveOwners(tx.db, user.id)) === 0) {
@@ -172,6 +266,10 @@ export function createUserService({ pool, hasher, now }: UserServiceDeps) {
         await recordAudit(tx.db, { type: `identity.user.${input.status === "disabled" ? "disable" : "enable"}`, actor: actorAudit(ctx.actor), subject: { type: "user", id: user.id }, outcome: "success", requestId: ctx.requestId, occurredAt: at });
         return { ok: true } as const;
       });
+      if (result !== "owner_only") return result;
+      // Refused outside the transaction, so the refusal is written to the log and not rolled back.
+      await ctx.authorize(IDENTITY_PERMISSIONS.rolesManage, GLOBAL_SCOPE);
+      return { ok: false, error: { code: "not_found" } };
     },
 
     /** Changes the password after checking the current one, and ends every other session. */
@@ -211,7 +309,7 @@ async function isActiveOwner(db: Db, userId: string): Promise<boolean> {
     .from(userRoles)
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
     .innerJoin(users, eq(users.id, userRoles.userId))
-    .where(and(eq(userRoles.userId, userId), eq(roles.key, OWNER_ROLE), eq(users.status, "active")))
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.scopeType, "global"), eq(roles.key, OWNER_ROLE), eq(users.status, "active")))
     .limit(1);
   return rows.length > 0;
 }
@@ -222,6 +320,17 @@ async function otherActiveOwners(db: Db, excludingUserId: string): Promise<numbe
     .from(userRoles)
     .innerJoin(roles, eq(roles.id, userRoles.roleId))
     .innerJoin(users, eq(users.id, userRoles.userId))
-    .where(and(eq(roles.key, OWNER_ROLE), eq(users.status, "active"), sql`${userRoles.userId} <> ${excludingUserId}`));
+    .where(and(eq(roles.key, OWNER_ROLE), eq(userRoles.scopeType, "global"), eq(users.status, "active"), sql`${userRoles.userId} <> ${excludingUserId}`));
   return rows.length;
+}
+
+/** Whatever the account's status: a disabled owner still holds the role, and enabling restores it. */
+async function holdsOwnerRole(db: Db, userId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: userRoles.userId })
+    .from(userRoles)
+    .innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.scopeType, "global"), eq(roles.key, OWNER_ROLE)))
+    .limit(1);
+  return rows.length > 0;
 }

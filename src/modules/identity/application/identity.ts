@@ -9,6 +9,7 @@ import { resolveCookiePolicy } from "../domain/cookie";
 import { deriveKeys } from "../domain/keys";
 import { createPasswordHasher, DEFAULT_SCRYPT_PARAMS, type PasswordHasher, type ScryptParams } from "../domain/password";
 
+import { createAuditReader } from "./audit-reader";
 import { createAuditTrail } from "./audit-trail";
 import { createAuthorizer } from "./authorizer";
 import { syncAuthorizationCatalog } from "./catalog-sync";
@@ -47,6 +48,8 @@ export function createIdentity(options: IdentityOptions) {
     /** Identity's implementation of the kernel's audit port, for the composition root to pass on. */
     audit: createAuditTrail({ keys, now }),
     users: createUserService({ pool: options.pool, hasher, now }),
+    /** Reading the log for the admin (needs identity:audit.read). */
+    auditLog: createAuditReader(options.pool),
     /**
      * Always pass the application's merged catalog. There is no default on purpose: a sync sets
      * each role's permissions exactly, so a partial catalog would take the other modules'

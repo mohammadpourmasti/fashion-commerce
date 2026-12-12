@@ -890,3 +890,22 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Search is not yet over real products.
 - Only running discounts are read, at most 500; a shop with more running at once would ignore the extra ones.
 - A picture or price read that fails shows the page as unavailable, as the catalog read does.
+
+## ADR-046 — Staff, roles and the activity log in the Command Center (CC-3F)
+
+**Status:** Accepted · 2026-12-12
+
+**Context:** Identity already had accounts, roles, permissions and an append-only audit log (ADR-037), but the only way to add a colleague was the command line, and nobody could read the log.
+
+**Decision:**
+
+- *Staff page* (`identity:users.read`). Lists the accounts with their status and roles, and explains each role. With `identity:users.manage` an account can be added (email, optional name, starting password) and disabled or enabled; disabling ends the person's sessions. With `identity:roles.manage`, held only by the owner, the person's roles are changed with `users.setRoles`, which sets them all in one transaction under the owner lock: the last active owner cannot lose the role, each change is audited, and grants for a single scope are left alone. Nobody can disable their own account. An owner's account (disabled or not) can be disabled or enabled only with `identity:roles.manage`: otherwise a staff administrator could lock an owner out, or bring back one who was disabled. The refusal is written to the log.
+- *Roles* stay as declared in code. There is no role editor: a role's permissions are part of the application, not data a panel may change.
+- *Activity log* (`identity:audit.read`). Newest first, 50 at a time, with a cursor that keeps the database's microseconds so pages neither repeat nor skip. It shows a sentence per event, the outcome and the time. It never shows IP hashes or request ids, and cannot change anything.
+
+**Consequences:**
+
+- The log holds identity events only (sign-ins, refusals, staff and role changes). Price, stock, discount and product changes are not written to it yet; the kernel's `AuditTrail` port is there for a later step, and the page says so.
+- There is no screen for changing one's own password yet, so whoever creates an account knows its starting password. There is also no way to reset another person's password or delete an account, so a mistyped starting password leaves an account that cannot be used or recreated. These screens are the next security step.
+- `stock_keeper` and `pricing_manager` do not include reading the catalog, so stock and prices (on product pages) need a catalog role as well; the role texts say so.
+- The staff list shows at most 500 accounts.

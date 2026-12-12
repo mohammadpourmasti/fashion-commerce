@@ -39,22 +39,25 @@ export function Field({
   className,
   inputMode,
   maxLength,
+  autoComplete,
 }: {
   label: string;
   name: string;
   defaultValue?: string | number;
   required?: boolean;
   dir?: "ltr" | "rtl" | "auto";
-  type?: "text" | "number" | "color";
+  type?: "text" | "number" | "color" | "email" | "password";
   hint?: string;
   className?: string;
   inputMode?: "numeric" | "decimal";
   maxLength?: number;
+  /** For sign-in details: "off" keeps the browser from filling the signed-in person's own login into another person's form. */
+  autoComplete?: string;
 }) {
   return (
     <label className={cn("block min-w-0 text-sm font-medium", className)}>
       {label}
-      <input name={name} type={type} defaultValue={defaultValue} required={required} dir={dir} inputMode={inputMode} maxLength={maxLength} className={cn(control, type === "color" ? "w-16 p-1" : "w-full")} />
+      <input name={name} type={type} defaultValue={defaultValue} required={required} dir={dir} inputMode={inputMode} maxLength={maxLength} autoComplete={autoComplete} className={cn(control, type === "color" ? "w-16 p-1" : "w-full")} />
       {hint ? <span className="mt-1 block text-xs font-normal text-muted">{hint}</span> : null}
     </label>
   );
