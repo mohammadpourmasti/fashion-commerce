@@ -157,7 +157,7 @@ async function Staff() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={copy.email} name="email" type="email" required dir="ltr" maxLength={254} autoComplete="off" />
               <Field label={copy.name} name="name" dir="auto" maxLength={120} hint={copy.nameHint} autoComplete="off" />
-              <Field label={copy.password} name="password" type="password" required dir="ltr" maxLength={128} autoComplete="new-password" hint={copy.passwordHint.replace("{count}", new Intl.NumberFormat(localeMeta[locale].intl).format(PASSWORD_MIN_LENGTH))} className="sm:col-span-2" />
+              <Field label={copy.password} name="password" type="password" required dir="ltr" autoComplete="new-password" hint={copy.passwordHint.replace("{count}", new Intl.NumberFormat(localeMeta[locale].intl).format(PASSWORD_MIN_LENGTH))} className="sm:col-span-2" />
             </div>
             <FormButton label={copy.create} pendingLabel={saving} />
           </ActionForm>

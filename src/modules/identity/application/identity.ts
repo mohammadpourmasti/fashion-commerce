@@ -17,6 +17,7 @@ import { createContextFactory } from "./context";
 import { createLogin } from "./login";
 import { purgeSessions } from "./sessions";
 import { purgeThrottle } from "./throttle";
+import { createChangePassword } from "./change-password";
 import { createUserService } from "./users";
 
 export interface IdentityOptions {
@@ -47,7 +48,11 @@ export function createIdentity(options: IdentityOptions) {
     sessionCookie: contexts.sessionCookie,
     /** Identity's implementation of the kernel's audit port, for the composition root to pass on. */
     audit: createAuditTrail({ keys, now }),
-    users: createUserService({ pool: options.pool, hasher, now }),
+    users: {
+      ...createUserService({ pool: options.pool, hasher, now }),
+      /** The signed-in person's own password. */
+      changePassword: createChangePassword({ pool: options.pool, keys, hasher, now }),
+    },
     /** Reading the log for the admin (needs identity:audit.read). */
     auditLog: createAuditReader(options.pool),
     /**

@@ -58,6 +58,8 @@ export function ActionForm({
   return (
     <form
       ref={formRef}
+      // Should the page be submitted before its script runs, passwords must not land in the address.
+      method="post"
       className={className}
       onInput={() => {
         if (state?.ok) setState(null);

@@ -22,6 +22,7 @@ export { checkCsrf } from "./domain/csrf";
 export { assertSecureSiteUrl, InsecureSiteUrlError, type SessionCookieWrite } from "./domain/cookie";
 export { normalizeEmail } from "./domain/email";
 export type { LoginResult } from "./application/login";
+export type { ChangePasswordResult } from "./application/change-password";
 export type { IdentityError, RoleView, StaffMember } from "./application/users";
 export { AUDIT_PAGE_SIZE, type AuditPage, type AuditView } from "./application/audit-reader";
 export { PASSWORD_MIN_LENGTH } from "./domain/password";

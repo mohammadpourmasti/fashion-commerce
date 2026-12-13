@@ -177,7 +177,7 @@ test.describe("admin with a prepared database", () => {
 
       for (const width of [320, 768, 1024, 1280]) {
         await page.setViewportSize({ width, height: 800 });
-        for (const path of [`/${locale}/admin`, `/${locale}/admin/taxonomy`]) {
+        for (const path of [`/${locale}/admin`, `/${locale}/admin/taxonomy`, `/${locale}/admin/account`]) {
           await page.goto(path);
           await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} at ${width}`).toBe(0);
@@ -596,6 +596,60 @@ test.describe("admin with a prepared database", () => {
     await expect(log).toContainText(new RegExp(`disabled the account .?${email}`));
     await expect(log).toContainText(new RegExp(`gave .?${email}.? the role .?Stock keeper`));
     await expect(log).toContainText(new RegExp(`added the account .?${email}`));
+  });
+
+  test("lets a staff member with no role replace the password the owner chose", async ({ page, browser }) => {
+    test.slow(); // Several sign-ins and password hashes in one story.
+    const email = `new-${Date.now()}@example.com`;
+    const starting = randomUUID();
+    const chosen = randomUUID();
+    await signIn(page, owner!, password!);
+    await expect(page).toHaveURL(/\/en\/admin$/);
+    await page.goto("/en/admin/staff");
+    const add = page.getByRole("region", { name: "Add a staff member" });
+    await add.getByLabel("Email", { exact: true }).fill(email);
+    await add.getByLabel("Starting password").fill(starting);
+    await add.getByRole("button", { name: "Add staff member" }).click();
+    await expect(add).toContainText("The staff member was added");
+
+    const context = await browser.newContext();
+    const person = await context.newPage();
+    await signIn(person, email, starting);
+    await expect(person).toHaveURL(/\/en\/admin$/);
+    await person.getByRole("link", { name: "Change password" }).click();
+    await expect(person).toHaveURL(/\/en\/admin\/account$/);
+    // No role, so no sections: the way back is still there.
+    await expect(person.getByRole("navigation", { name: "Command Center sections" }).getByRole("link")).toHaveText(["Overview"]);
+    await expect(person.locator("main form")).toHaveAttribute("method", "post");
+    const form = person.getByRole("region", { name: "Change password" });
+    const fill = async (current: string, next: string, repeat: string) => {
+      await form.getByLabel("Current password").fill(current);
+      // The field's hint is part of its label.
+      await form.getByLabel(/^New password(?! again)/).fill(next);
+      await form.getByLabel("New password again").fill(repeat);
+      await form.getByRole("button", { name: "Change password" }).click();
+    };
+    await fill(starting, chosen, `${chosen}x`);
+    await expect(form).toContainText("The two new passwords are not the same.");
+    await fill("not the starting password", chosen, chosen);
+    await expect(form).toContainText("The current password is not correct.");
+    // A long paste is refused, not cut to a password nobody knows.
+    await fill(starting, "x".repeat(129), "x".repeat(129));
+    await expect(form).toContainText("The password is too long.");
+    await fill(starting, chosen, chosen);
+    await expect(form).toContainText("Your password was changed.");
+    // Nothing typed is left in the page, and this session goes on.
+    await expect(form.getByLabel("Current password")).toHaveValue("");
+    await person.reload();
+    await expect(person.getByRole("heading", { level: 1 })).toHaveText("Your password");
+
+    await person.locator("header form button").click();
+    await expect(person).toHaveURL(/\/en\/admin\/login$/);
+    await signIn(person, email, starting);
+    await expect(person.locator("#login-message")).toHaveText("The email or password is not correct.");
+    await signIn(person, email, chosen);
+    await expect(person).toHaveURL(/\/en\/admin$/);
+    await context.close();
   });
 
   test("refuses a wrong password with the same message as an unknown account", async ({ page }) => {

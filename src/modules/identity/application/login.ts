@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 
 import { runInTransaction } from "@/shared/db/transaction";
@@ -84,8 +84,8 @@ export function createLogin({ pool, keys, cookie, hasher, now }: LoginDeps) {
 
     const [row] = normalized
       ? await pool
-          .query<{ id: string; status: string; password_hash: string }>(
-            "SELECT u.id, u.status, c.password_hash FROM users u JOIN credentials c ON c.user_id = u.id WHERE u.email_normalized = $1",
+          .query<{ id: string; status: string; password_hash: string; changed_at: string }>(
+            "SELECT u.id, u.status, c.password_hash, c.password_changed_at::text AS changed_at FROM users u JOIN credentials c ON c.user_id = u.id WHERE u.email_normalized = $1",
             [normalized],
           )
           .then((r) => r.rows)
@@ -101,11 +101,20 @@ export function createLogin({ pool, keys, cookie, hasher, now }: LoginDeps) {
     // Rehash with current parameters when the stored ones are older (best effort, inside the success transaction).
     const upgraded = hasher.needsRehash(row.password_hash) ? await hasher.hash(input.password) : null;
 
-    return runInTransaction(pool, async (tx) => {
+    const result = await runInTransaction<LoginResult | "password_changed">(pool, async (tx) => {
       const at = now();
+      // A password changed while this one was being checked is no longer a way in. The row stays
+      // locked until the session exists, so a change made from now on ends that session too.
+      const [current] = await tx.db
+        .select({ changedAt: sql<string>`${credentials.passwordChangedAt}::text` })
+        .from(credentials)
+        .where(eq(credentials.userId, row.id))
+        .for("update");
+      if (current?.changedAt !== row.changed_at) return "password_changed";
       await recordSuccess(tx.db, accountIpKey, at);
       if (upgraded) {
-        await tx.db.update(credentials).set({ passwordHash: upgraded }).where(eq(credentials.userId, row.id));
+        // Only over the hash that was checked: another sign-in may have upgraded it already.
+        await tx.db.update(credentials).set({ passwordHash: upgraded }).where(and(eq(credentials.userId, row.id), eq(credentials.passwordHash, row.password_hash)));
       }
       const [stillActive] = await tx.db.select({ s: users.status }).from(users).where(eq(users.id, row.id)).limit(1);
       if (stillActive?.s !== "active") return { ok: false, reason: "invalid_credentials" } as const;
@@ -123,5 +132,6 @@ export function createLogin({ pool, keys, cookie, hasher, now }: LoginDeps) {
       });
       return { ok: true, token: session.token, expiresAt: session.expiresAt, userId: row.id } as const;
     });
+    return result === "password_changed" ? fail("password_changed") : result;
   };
 }

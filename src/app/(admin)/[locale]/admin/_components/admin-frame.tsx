@@ -19,7 +19,8 @@ type Props = {
   variant?: "panel" | "simple";
   /** Left out until access is known, and for visitors without it: then no menu and no name are rendered. */
   access?: StaffAccess;
-  current?: AdminSectionKey | "overview";
+  /** "account" is the person's own page: it is not a section and needs no role. */
+  current?: AdminSectionKey | "overview" | "account";
   /** While access is checked: narrow screens show the brand alone, as tall as the bar that follows. */
   busy?: boolean;
   children: ReactNode;
@@ -56,7 +57,8 @@ function SiteLinks({ locale, dict, tone = "dark" }: { locale: Locale; dict: Dict
 /** The Command Center's frame: brand, the sections the person may open, their account and the language. */
 export function AdminFrame({ locale, dict, variant = "panel", access, current, busy, children }: Props) {
   const copy = dict.admin;
-  const links = access?.sections.length
+  // Someone with no role has no menu, except on their own page, which needs a way back.
+  const links = access && (access.sections.length || current === "account")
     ? [
         { key: "overview" as const, href: `/${locale}/admin`, label: copy.overview.title },
         ...access.sections.map((key) => ({ key, href: `/${locale}/admin/${key}`, label: copy.sections[key] })),
@@ -118,6 +120,13 @@ export function AdminFrame({ locale, dict, variant = "panel", access, current, b
               <span className="block text-xs text-champagne-soft">{copy.signedInAs}</span>
               <bdi className="font-(family-name:--font-persian) font-medium">{access.name}</bdi>
             </p>
+            <Link href={`/${locale}/admin/account`} prefetch={false} aria-current={current === "account" ? "page" : undefined} className={cn(
+                "-mx-3 flex min-h-11 items-center rounded-control px-3 text-sm transition-colors duration-300",
+                current === "account" ? "bg-ivory font-medium text-wine forced-colors:underline" : "text-ivory hover:bg-white/10",
+              )}
+            >
+              {copy.account.link}
+            </Link>
             <SignOutForm action={signOutAction} locale={locale} copy={{ signOut: copy.signOut, signingOut: copy.signingOut, signOutFailed: copy.signOutFailed }} />
           </>
         ) : null}

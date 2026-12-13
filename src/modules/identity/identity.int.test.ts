@@ -12,6 +12,7 @@ import { AuthorizationError } from "@/shared/kernel/authorization";
 import { createIdentity, type Identity } from "./application/identity";
 import { identityCatalog, IDENTITY_PERMISSIONS } from "./domain/catalog";
 import { hashSessionToken, deriveKeys } from "./domain/keys";
+import { createPasswordHasher } from "./domain/password";
 import * as schema from "./infrastructure/schema";
 
 const SECRET = "integration-test-secret-0123456789abcdef";
@@ -391,6 +392,66 @@ describe("sessions and cookies", () => {
   it("changePassword checks the current password", async () => {
     const { context } = await auth(await sessionFor("owner@example.com"));
     expect(await identity.users.changePassword(context, { currentPassword: "not the password", newPassword: "another long passphrase" })).toMatchObject({ ok: false, error: { code: "invalid_credentials" } });
+  });
+
+  const NEW_PASSWORD = "another long passphrase";
+  const storedHash = async () => (await db.pool.query("SELECT password_hash FROM credentials")).rows[0].password_hash as string;
+  const attempts = (outcome: string) => count("SELECT count(*) AS n FROM audit_events WHERE type = 'identity.password.change' AND outcome = $1", [outcome]);
+
+  it("changePassword keeps the old password when the new one is refused", async () => {
+    const other = await sessionFor("owner@example.com", "198.51.100.1");
+    const { context } = await auth(await sessionFor("owner@example.com"));
+    const before = await storedHash();
+    const change = (newPassword: string) => identity.users.changePassword(context, { currentPassword: PASSWORD, newPassword });
+    expect(await change("too short")).toEqual({ ok: false, error: { code: "weak_password", issues: ["too_short"] } });
+    expect(await change(PASSWORD)).toEqual({ ok: false, error: { code: "password_unchanged" } });
+    expect(await storedHash()).toBe(before);
+    expect((await auth(other)).context.actor.kind).toBe("user");
+    expect(await attempts("success")).toBe(0);
+  });
+
+  it("changePassword slows down wrong guesses, logs them, and leaves signing in alone", async () => {
+    const { context } = await auth(await sessionFor("owner@example.com"));
+    const guess = (currentPassword: string) => identity.users.changePassword(context, { currentPassword, newPassword: NEW_PASSWORD });
+    for (let i = 0; i < 5; i += 1) expect(await guess("not the password")).toMatchObject({ ok: false, error: { code: "invalid_credentials" } });
+    // Refused now even with the right password, so guessing on learns nothing.
+    expect(await guess(PASSWORD)).toMatchObject({ ok: false, error: { code: "throttled" } });
+    expect(await attempts("failure")).toBe(5);
+    expect(await attempts("throttled")).toBe(1);
+    expect(await loginAs("owner@example.com")).toMatchObject({ ok: true });
+    advance(15 * MIN);
+    expect(await guess(PASSWORD)).toEqual({ ok: true });
+    expect(await attempts("success")).toBe(1);
+  });
+
+  it("of two changes made at once, only one wins", async () => {
+    const { context } = await auth(await sessionFor("owner@example.com"));
+    const results = await Promise.all(
+      ["the first new passphrase", "the second new passphrase"].map((newPassword) => identity.users.changePassword(context, { currentPassword: PASSWORD, newPassword })),
+    );
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ error: { code: "invalid_credentials" } });
+    expect(await attempts("success")).toBe(1);
+  });
+
+  it("changePassword refuses a visitor who is not signed in", async () => {
+    const { context } = await auth(null);
+    await expect(identity.users.changePassword(context, { currentPassword: PASSWORD, newPassword: NEW_PASSWORD })).rejects.toBeInstanceOf(AuthorizationError);
+  });
+
+  it("a password changed while a sign-in is checking the old one gives no session", async () => {
+    const real = createPasswordHasher(FAST_SCRYPT);
+    const hasher = {
+      ...real,
+      verify: async (password: string, stored: string) => {
+        const matches = await real.verify(password, stored);
+        await db.pool.query("UPDATE credentials SET password_changed_at = password_changed_at + interval '1 second'");
+        return matches;
+      },
+    };
+    const racing = createIdentity({ pool: appPool, authSecret: SECRET, siteUrl: SITE, hasher, now: () => clock });
+    expect(await racing.login({ email: "owner@example.com", password: PASSWORD, ip: null })).toEqual({ ok: false, reason: "invalid_credentials" });
+    expect(await count("SELECT count(*) AS n FROM sessions")).toBe(0);
   });
 
   it("a session of a user disabled behind the application's back is still refused", async () => {

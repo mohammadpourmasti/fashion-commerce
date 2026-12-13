@@ -271,33 +271,6 @@ export function createUserService({ pool, hasher, now }: UserServiceDeps) {
       await ctx.authorize(IDENTITY_PERMISSIONS.rolesManage, GLOBAL_SCOPE);
       return { ok: false, error: { code: "not_found" } };
     },
-
-    /** Changes the password after checking the current one, and ends every other session. */
-    async changePassword(ctx: RequestContext, input: { currentPassword: string; newPassword: string }): Promise<Result<object> | { ok: false; error: { code: "invalid_credentials" } }> {
-      if (ctx.actor.kind !== "user") {
-        await ctx.authorize(IDENTITY_PERMISSIONS.usersRead); // throws "unauthenticated" / "forbidden"
-        return { ok: false, error: { code: "not_found" } };
-      }
-      const { userId, sessionId } = ctx.actor;
-      const [row] = await pool.query<{ password_hash: string; email_normalized: string }>(
-        "SELECT c.password_hash, u.email_normalized FROM credentials c JOIN users u ON u.id = c.user_id WHERE c.user_id = $1 AND u.status = 'active'",
-        [userId],
-      ).then((r) => r.rows);
-      if (!row) return { ok: false, error: { code: "not_found" } };
-      if (!(await hasher.verify(input.currentPassword, row.password_hash))) {
-        return { ok: false, error: { code: "invalid_credentials" } };
-      }
-      const issues = checkPasswordPolicy(input.newPassword, { email: row.email_normalized });
-      if (issues.length > 0) return { ok: false, error: { code: "weak_password", issues } };
-      const passwordHash = await hasher.hash(input.newPassword);
-      return runInTransaction(pool, async (tx) => {
-        const at = now();
-        await tx.db.update(credentials).set({ passwordHash, passwordChangedAt: at }).where(eq(credentials.userId, userId));
-        const revoked = await revokeUserSessions(tx.db, userId, "password_changed", at, sessionId);
-        await recordAudit(tx.db, { type: "identity.password.change", actor: { type: "user", id: userId }, subject: { type: "user", id: userId }, outcome: "success", requestId: ctx.requestId, metadata: { revokedSessions: revoked }, occurredAt: at });
-        return { ok: true } as const;
-      });
-    },
   };
 }
 
