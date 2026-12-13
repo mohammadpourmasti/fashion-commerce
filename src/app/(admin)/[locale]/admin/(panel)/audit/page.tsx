@@ -68,7 +68,7 @@ async function Audit({ searchParams }: { searchParams: Promise<Record<string, st
                 <div className="min-w-0 flex-1">
                   {/* The paragraph keeps the page's direction; each name inside is isolated by the sentence itself. A
                       surrounding <bdi> would take its direction from a leading email and reorder a Persian sentence. */}
-                  <p className="text-sm break-words">{describeAudit(entry, dict)}</p>
+                  <p className="text-sm break-words">{describeAudit(entry, dict, locale)}</p>
                   <p className="mt-0.5 text-xs text-muted">
                     <time dateTime={entry.occurredAt.toISOString()}>{when.format(entry.occurredAt)}</time>
                   </p>

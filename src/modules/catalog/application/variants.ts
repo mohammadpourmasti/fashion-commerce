@@ -48,7 +48,7 @@ async function variantCount(db: Db, productId: string): Promise<number> {
 
 const valueColumns = [variants.value1, variants.value2, variants.value3] as const;
 
-export function createVariantService({ pool, now }: CatalogDeps) {
+export function createVariantService({ pool, now, audit }: CatalogDeps) {
   return {
     /**
      * Replaces the product's axes (an ordered list of variant-axis attributes). Allowed while the
@@ -99,6 +99,7 @@ export function createVariantService({ pool, now }: CatalogDeps) {
 
           const version = await bumpVersion(tx.db, product, now(), { axisCount: planned.value.length });
           await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productUpdated, product.id));
+          await audit?.record(tx, ctx, { type: "catalog.product.options.change", subject: { type: "product", id: product.id }, outcome: "success" });
           return valid({ productId: product.id, version });
         }),
       );
@@ -132,6 +133,7 @@ export function createVariantService({ pool, now }: CatalogDeps) {
         );
         const version = await bumpVersion(tx.db, product, now());
         await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productUpdated, product.id));
+        await audit?.record(tx, ctx, { type: "catalog.product.options.add", subject: { type: "product", id: product.id }, outcome: "success", metadata: { count: planned.value.length } });
         return valid({ productId: product.id, version });
       });
     },
@@ -178,6 +180,7 @@ export function createVariantService({ pool, now }: CatalogDeps) {
         await tx.db.delete(productAxisValues).where(and(eq(productAxisValues.productId, product.id), inArray(productAxisValues.valueId, ids)));
         const version = await bumpVersion(tx.db, product, now());
         await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productUpdated, product.id));
+        await audit?.record(tx, ctx, { type: "catalog.product.options.remove", subject: { type: "product", id: product.id }, outcome: "success", metadata: { count: ids.length } });
         return valid({ productId: product.id, version });
       });
     },
@@ -242,6 +245,7 @@ export function createVariantService({ pool, now }: CatalogDeps) {
             .returning({ id: variants.id, sku: variants.sku });
           const version = await bumpVersion(tx.db, product, at);
           for (const row of created) await tx.events.add(variantEvent(CATALOG_EVENT_TYPES.variantCreated, product.id, row.id));
+          await audit?.record(tx, ctx, { type: "catalog.product.variants.add", subject: { type: "product", id: product.id }, outcome: "success", metadata: { count: created.length } });
           return valid({ productId: product.id, version, variants: created.map((r) => ({ variantId: r.id, sku: r.sku })) });
         }),
       );
@@ -273,6 +277,7 @@ export function createVariantService({ pool, now }: CatalogDeps) {
           await tx.db.update(variants).set({ barcode: parsed.value, updatedAt: at }).where(eq(variants.id, input.variantId));
           const version = await bumpVersion(tx.db, product, at);
           await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productUpdated, product.id));
+          await audit?.record(tx, ctx, { type: "catalog.variant.barcode", subject: { type: "variant", id: input.variantId }, outcome: "success" });
           return valid({ variantId: input.variantId, productId: product.id, version });
         }),
       );
@@ -304,6 +309,7 @@ export function createVariantService({ pool, now }: CatalogDeps) {
         await tx.db.update(variants).set({ status: "discontinued", discontinuedAt: at, updatedAt: at }).where(eq(variants.id, input.variantId));
         const version = await bumpVersion(tx.db, product, at);
         await tx.events.add(variantEvent(CATALOG_EVENT_TYPES.variantDiscontinued, product.id, input.variantId));
+        await audit?.record(tx, ctx, { type: "catalog.variant.discontinue", subject: { type: "variant", id: input.variantId }, outcome: "success" });
         return valid({ variantId: input.variantId, productId: product.id, version });
       });
     },

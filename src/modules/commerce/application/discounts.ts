@@ -2,7 +2,8 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Pool } from "pg";
 
 import { pgErrorCode } from "@/shared/db/errors";
-import { runInTransaction } from "@/shared/db/transaction";
+import { runInTransaction, type Tx } from "@/shared/db/transaction";
+import type { AuditTrail } from "@/shared/kernel/audit";
 import type { RequestContext } from "@/shared/kernel/authorization";
 
 import type { DiscountIssueCode, DiscountResult, DiscountRule, DiscountStatus } from "../domain/discounts";
@@ -23,6 +24,8 @@ export const DISCOUNT_LIST_MAX = 200;
 export interface DiscountsOptions {
   readonly pool: Pool;
   readonly now?: () => Date;
+  /** Where discount changes are recorded, in the same transaction (ADR-037). */
+  readonly audit?: AuditTrail;
 }
 
 const refused = (code: DiscountIssueCode, path: string): DiscountResult<never> => ({ ok: false, issues: [{ code, path }] });
@@ -40,6 +43,12 @@ const columns = (rule: DiscountRule) => ({
   endsAt: rule.endsAt,
 });
 
+/** Whether the stored discount already says everything in `next`; dates compare by their instant. */
+function sameColumns(stored: Readonly<Record<string, unknown>>, next: ReturnType<typeof columns>): boolean {
+  const plain = (value: unknown) => (value instanceof Date ? value.getTime() : (value ?? null));
+  return Object.entries(next).every(([key, value]) => plain(stored[key]) === plain(value));
+}
+
 /** A database refusal as a problem the form can show; anything else is a real failure. */
 function fromDatabase(error: unknown): DiscountResult<never> {
   const code = pgErrorCode(error);
@@ -49,12 +58,15 @@ function fromDatabase(error: unknown): DiscountResult<never> {
 }
 
 /** Discounts (ADR-044). Never deleted, only paused; every change is an outbox event. */
-export function createDiscounts({ pool, now = () => new Date() }: DiscountsOptions) {
+export function createDiscounts({ pool, now = () => new Date(), audit }: DiscountsOptions) {
   const changed = (id: string, rule: DiscountRule, status: DiscountStatus) => ({
     type: "commerce.discount.changed",
     aggregate: { type: "discount", id },
     payload: { discountId: id, status, kind: rule.kind, value: rule.value, scope: rule.scope, targetId: rule.targetId, hasCode: rule.code !== null },
   });
+
+  const record = (tx: Tx, ctx: RequestContext, type: "create" | "update" | "pause" | "resume", id: string, rule: DiscountRule) =>
+    audit?.record(tx, ctx, { type: `commerce.discount.${type}`, subject: { type: "discount", id }, outcome: "success", metadata: { name: rule.name, kind: rule.kind, value: rule.value } });
 
   return {
     /** The newest first. */
@@ -89,6 +101,7 @@ export function createDiscounts({ pool, now = () => new Date() }: DiscountsOptio
             .values({ ...columns(checked.value), createdAt: at, updatedAt: at })
             .returning({ id: discounts.id });
           await tx.events.add(changed(row!.id, checked.value, "active"));
+          await record(tx, ctx, "create", row!.id, checked.value);
           return row!.id;
         });
         return { ok: true, value: { id } };
@@ -106,6 +119,8 @@ export function createDiscounts({ pool, now = () => new Date() }: DiscountsOptio
       if (checked.value.targetId !== null && !UUID.test(checked.value.targetId)) return refused("discount_target", "target");
       try {
         return await runInTransaction(pool, async (tx): Promise<DiscountResult<{ version: number }>> => {
+          // Read under a lock, so a save that changes nothing is not recorded as an edit.
+          const [before] = await tx.db.select().from(discounts).where(eq(discounts.id, input.id)).for("update");
           const [row] = await tx.db
             .update(discounts)
             .set({ ...columns(checked.value), version: input.version + 1, updatedAt: now() })
@@ -116,6 +131,7 @@ export function createDiscounts({ pool, now = () => new Date() }: DiscountsOptio
             return exists ? refused("discount_changed", "version") : refused("discount_not_found", "id");
           }
           await tx.events.add(changed(input.id, checked.value, row.status as DiscountStatus));
+          if (before && !sameColumns(before, columns(checked.value))) await record(tx, ctx, "update", input.id, checked.value);
           return { ok: true, value: { version: input.version + 1 } };
         });
       } catch (error) {
@@ -135,6 +151,7 @@ export function createDiscounts({ pool, now = () => new Date() }: DiscountsOptio
         await tx.events.add(
           changed(input.id, { ...row, kind: row.kind as Discount["kind"], scope: row.scope as Discount["scope"], targetId: row.categoryId ?? row.productId }, input.status),
         );
+        await record(tx, ctx, input.status === "active" ? "resume" : "pause", input.id, { ...row, kind: row.kind as Discount["kind"], scope: row.scope as Discount["scope"], targetId: row.categoryId ?? row.productId });
         return { ok: true, value: null };
       });
     },

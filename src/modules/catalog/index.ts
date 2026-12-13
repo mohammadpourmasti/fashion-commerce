@@ -45,5 +45,6 @@ export type {
 } from "./application/storefront";
 export type { DescriptiveInput, DescriptiveValue } from "./domain/attributes";
 export type { TranslationInput } from "./domain/localization";
+export { describeForLog } from "./application/log-labels";
 export { slugify } from "./domain/text";
 export { parseKey } from "./domain/codes";

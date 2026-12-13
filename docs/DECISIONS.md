@@ -906,7 +906,27 @@ required at creation; publishing, variants, axes, images, listing and search sta
 
 **Consequences:**
 
-- The log holds identity events only (sign-ins, refusals, staff and role changes). Price, stock, discount and product changes are not written to it yet; the kernel's `AuditTrail` port is there for a later step, and the page says so.
+- At this step the log held identity events only. ADR-047 adds product, price, stock and discount changes.
 - Whoever creates an account knows its starting password until the person changes it; nothing forces them to. There is still no way to reset another person's password or delete an account, so a mistyped starting password leaves an account that cannot be used or recreated.
 - `stock_keeper` and `pricing_manager` do not include reading the catalog, so stock and prices (on product pages) need a catalog role as well; the role texts say so.
 - The staff list shows at most 500 accounts.
+
+## ADR-047 — Shop changes in the activity log
+
+**Status:** Accepted · 2026-12-13
+
+**Context:** The log (ADR-046) showed sign-ins and staff changes only, so nobody could say who had changed a price, a stock count, a discount or a product.
+
+**Decision:**
+
+- The catalog, pricing, discounts and inventory services take the kernel's `AuditTrail` (ADR-037) and record inside the transaction that makes the change: a change that cannot be recorded is not made. The composition root passes identity's trail; a service built without one records nothing, which only tests do.
+- Recorded: a product created, edited, published, unpublished, archived or restored; its choices, combinations and pictures changed; a barcode changed; a combination discontinued; a price set or changed, with the one it replaced; a stock count, with the figures before and after; a discount added, edited, paused or resumed. A price record keeps the price before discount too, old and new. A refused request, a save that changed nothing and a repeated stock request record nothing.
+- A record keeps what the product or combination was called then (both languages and the code), read by the catalog for the composition root, so a later rename does not rewrite history. A discount's code is left out.
+- No migration: the records use the existing table.
+
+**Consequences:**
+
+- Whoever holds `identity:audit.read` (owner, identity administrator) sees product names, including unpublished ones, prices, stock figures and discount names, even without a catalog role.
+- Still not recorded: categories, brands, colours and sizes, and pictures added to the library.
+- Product edits say that the product was edited, not which field changed.
+- Changes made before this step have no record.

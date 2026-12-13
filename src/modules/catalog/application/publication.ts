@@ -41,7 +41,7 @@ async function snapshotOf(db: Db, product: LockedProduct): Promise<PublicationSn
   };
 }
 
-export function createPublicationService({ pool, now }: CatalogDeps) {
+export function createPublicationService({ pool, now, audit }: CatalogDeps) {
   async function change(
     ctx: RequestContext,
     input: { productId: string; expectedVersion: number },
@@ -64,6 +64,7 @@ export function createPublicationService({ pool, now }: CatalogDeps) {
         .set({ status: next.value, ...(action === "publish" ? { publishedAt: at } : {}), version, updatedAt: at })
         .where(eq(products.id, product.id));
       await tx.events.add(productEvent(action === "publish" ? CATALOG_EVENT_TYPES.productPublished : CATALOG_EVENT_TYPES.productUnpublished, product.id));
+      await audit?.record(tx, ctx, { type: action === "publish" ? "catalog.product.publish" : "catalog.product.unpublish", subject: { type: "product", id: product.id }, outcome: "success" });
       return valid({ productId: product.id, version, status: next.value });
     });
   }

@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 
 import { pgErrorCode } from "@/shared/db/errors";
 import { runInTransaction } from "@/shared/db/transaction";
+import type { AuditTrail } from "@/shared/kernel/audit";
 import type { RequestContext } from "@/shared/kernel/authorization";
 
 import { INVENTORY_PERMISSIONS } from "../domain/permissions";
@@ -11,6 +12,8 @@ import { stockLevels } from "../infrastructure/schema";
 
 export interface InventoryOptions {
   readonly pool: Pool;
+  /** Where stock changes are recorded, in the same transaction (ADR-037). */
+  readonly audit?: AuditTrail;
 }
 
 const refused = (code: StockIssue["code"], path: string): StockResult<never> => ({ ok: false, issues: [{ code, path }] });
@@ -19,7 +22,7 @@ const refused = (code: StockIssue["code"], path: string): StockResult<never> => 
  * Stock (ADR-019, ADR-042). Reads come from stock_levels; the only write is
  * inventory_set_on_hand(), which records a movement and updates the level in one transaction.
  */
-export function createInventory({ pool }: InventoryOptions) {
+export function createInventory({ pool, audit }: InventoryOptions) {
   return {
     /** Quantity on hand per variant at the main location; variants never counted are 0. */
     async onHand(ctx: RequestContext, variantIds: readonly string[]): Promise<Map<string, number>> {
@@ -52,11 +55,25 @@ export function createInventory({ pool }: InventoryOptions) {
       if (expected !== null && (!Number.isInteger(expected) || expected < 0 || expected > STOCK_MAX)) return refused("invalid_request", "expectedOnHand");
       const actor = ctx.actor.kind === "user" ? ctx.actor.userId : null;
       try {
-        const rows = await runInTransaction(pool, (tx) =>
-          tx.db.execute<{ on_hand: number }>(
-            sql`SELECT on_hand FROM inventory_set_on_hand(${input.variantId}::uuid, ${DEFAULT_LOCATION}, ${input.quantity}, ${input.kind ?? "stocktake"}, ${input.requestId}, ${actor}::uuid, ${(input.note ?? "").slice(0, 500)}, ${expected}::integer)`,
-          ),
-        );
+        const rows = await runInTransaction(pool, async (tx) => {
+          const set = await tx.db.execute<{ on_hand: number; movement_id: string }>(
+            sql`SELECT on_hand, movement_id FROM inventory_set_on_hand(${input.variantId}::uuid, ${DEFAULT_LOCATION}, ${input.quantity}, ${input.kind ?? "stocktake"}, ${input.requestId}, ${actor}::uuid, ${(input.note ?? "").slice(0, 500)}, ${expected}::integer)`,
+          );
+          const movementId = set.rows[0]?.movement_id;
+          if (audit && movementId) {
+            // Only a movement made by this transaction: a repeated request gets the first one back.
+            // (An EXCEPTION block in the database function would make a subtransaction and defeat this test.)
+            const made = await tx.db.execute<{ delta_on_hand: number; on_hand_after: number }>(
+              sql`SELECT delta_on_hand, on_hand_after FROM stock_movements WHERE id = ${movementId}::uuid AND xmin = pg_current_xact_id()::xid`,
+            );
+            const movement = made.rows[0];
+            if (movement && Number(movement.delta_on_hand) !== 0) {
+              const after = Number(movement.on_hand_after);
+              await audit.record(tx, ctx, { type: "inventory.stock.set", subject: { type: "variant", id: input.variantId }, outcome: "success", metadata: { before: after - Number(movement.delta_on_hand), after } });
+            }
+          }
+          return set;
+        });
         const onHand = Number(rows.rows[0]?.on_hand ?? input.quantity);
         return { ok: true, value: { onHand } };
       } catch (error) {

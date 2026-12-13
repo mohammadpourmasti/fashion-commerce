@@ -7,21 +7,23 @@ import { getPool } from "@/shared/db/client";
 import { createLocalStorage } from "@/shared/storage/local-storage";
 import type { StoragePort } from "@/shared/storage/storage";
 
+import { shopAudit } from "./audit";
+
 /** Process-wide price and stock services for the Command Center (ADR-042). Server-only; the pool is created on first use. */
 const globalForStore = globalThis as typeof globalThis & { __fashionCommercePricing?: Pricing; __fashionCommerceInventory?: Inventory; __fashionCommerceDiscounts?: Discounts; __fashionCommerceShopPrices?: StorefrontPrices; __fashionCommerceShopStock?: StorefrontStock };
 
 export function getPricing(): Pricing {
-  globalForStore.__fashionCommercePricing ??= createPricing({ pool: getPool() });
+  globalForStore.__fashionCommercePricing ??= createPricing({ pool: getPool(), audit: shopAudit });
   return globalForStore.__fashionCommercePricing;
 }
 
 export function getInventory(): Inventory {
-  globalForStore.__fashionCommerceInventory ??= createInventory({ pool: getPool() });
+  globalForStore.__fashionCommerceInventory ??= createInventory({ pool: getPool(), audit: shopAudit });
   return globalForStore.__fashionCommerceInventory;
 }
 
 export function getDiscounts(): Discounts {
-  globalForStore.__fashionCommerceDiscounts ??= createDiscounts({ pool: getPool() });
+  globalForStore.__fashionCommerceDiscounts ??= createDiscounts({ pool: getPool(), audit: shopAudit });
   return globalForStore.__fashionCommerceDiscounts;
 }
 

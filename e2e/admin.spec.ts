@@ -561,6 +561,17 @@ test.describe("admin with a prepared database", () => {
     // The list shows it, and finds it by name.
     await page.goto(`/en/admin/products?q=${encodeURIComponent(`Ava blazer ${unique}`)}`);
     await expect(page.getByRole("region", { name: "Products", exact: true }).getByRole("link", { name: `Ava blazer ${unique}`, exact: true })).toBeVisible();
+
+    // All of it is in the log, under the names things had. Invisible direction marks surround each name.
+    await page.goto("/en/admin/audit");
+    const log = page.getByRole("region", { name: "Recent activity" });
+    const mark = ".?";
+    const named = `${mark}Ava blazer ${unique}${mark}`;
+    await expect(log).toContainText(new RegExp(`created the product ${named}`));
+    await expect(log).toContainText(new RegExp(`published ${named}`));
+    await expect(log).toContainText(new RegExp(`priced ${named} — ${mark}AV[0-9A-F]{8}-[0-9]{2}${mark} at ${mark}4,850,000 Toman`));
+    await expect(log).toContainText(new RegExp(`changed the stock of ${named}.* from 0 to 12`));
+    await expect(log).toContainText(new RegExp(`paused the discount ${mark}Winter ${unique}${mark} \\(${mark}10%`));
   });
 
   test("lets the owner add a staff member, give a role, disable the account, and see it in the log", async ({ page }) => {

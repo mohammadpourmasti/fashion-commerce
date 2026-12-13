@@ -1,5 +1,7 @@
 import type { Pool } from "pg";
 
+import type { AuditTrail } from "@/shared/kernel/audit";
+
 import { createAttributeService } from "./attributes";
 import { createBrandService } from "./brands";
 import { createCategoryService } from "./categories";
@@ -12,6 +14,8 @@ import { createVariantService } from "./variants";
 export interface CatalogOptions {
   readonly pool: Pool;
   readonly now?: () => Date;
+  /** The composition root passes the application's audit log; without it nothing is recorded. */
+  readonly audit?: AuditTrail;
 }
 
 /**
@@ -20,7 +24,7 @@ export interface CatalogOptions {
  * Taxonomy (Step 3), product core (Step 4), axes and variants (Step 5A), media assets and product images (Step 5B), publication and the public storefront reads (Step 6).
  */
 export function createCatalog(options: CatalogOptions) {
-  const deps = { pool: options.pool, now: options.now ?? (() => new Date()) };
+  const deps = { pool: options.pool, now: options.now ?? (() => new Date()), audit: options.audit };
   return {
     categories: createCategoryService(deps),
     brands: createBrandService(deps),

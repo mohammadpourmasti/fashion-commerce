@@ -75,7 +75,7 @@ const ALT_TABLE: TranslationTable = {
 const altKey = (alt: readonly AltText[]): string =>
   JSON.stringify([...alt].sort((a, b) => a.locale.localeCompare(b.locale)).map((a) => [a.locale, a.text]));
 
-export function createMediaService({ pool, now }: CatalogDeps) {
+export function createMediaService({ pool, now, audit }: CatalogDeps) {
   return {
     /**
      * Registers an asset's metadata (insert-only; assets never change). The storage key and the
@@ -239,6 +239,7 @@ export function createMediaService({ pool, now }: CatalogDeps) {
 
         const version = await bumpVersion(tx.db, product, at);
         await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productUpdated, product.id));
+        await audit?.record(tx, ctx, { type: "catalog.product.images", subject: { type: "product", id: product.id }, outcome: "success", metadata: { count: result.length } });
         return valid({ productId: product.id, version, images: result });
       });
     },

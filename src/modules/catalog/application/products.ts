@@ -203,9 +203,36 @@ async function writeAttributes(db: Db, productId: string, values: readonly Descr
   }
 }
 
+/** What a product's editor holds, in one comparable form: equal before and after means nothing was edited. */
+async function contentOf(db: Db, productId: string): Promise<string> {
+  const [product] = await db.select({ primaryCategoryId: products.primaryCategoryId, brandId: products.brandId }).from(products).where(eq(products.id, productId)).limit(1);
+  const memberships = await db.select({ id: productCategories.categoryId }).from(productCategories).where(eq(productCategories.productId, productId));
+  const names = await db.select().from(productTranslations).where(eq(productTranslations.productId, productId));
+  const values = await db
+    .select({
+      attributeId: productAttributeValues.attributeId,
+      valueId: productAttributeValues.valueId,
+      number: productAttributeValues.numberValue,
+      boolean: productAttributeValues.booleanValue,
+      locale: productAttributeValueTranslations.locale,
+      text: productAttributeValueTranslations.textValue,
+    })
+    .from(productAttributeValues)
+    .leftJoin(productAttributeValueTranslations, eq(productAttributeValueTranslations.productAttributeValueId, productAttributeValues.id))
+    .where(eq(productAttributeValues.productId, productId));
+  // Rows come in no promised order, so each list is compared sorted.
+  const sorted = (rows: readonly unknown[]) => rows.map((row) => JSON.stringify(row)).sort();
+  return JSON.stringify([
+    product,
+    sorted(memberships),
+    sorted(names.map((t) => [t.locale, t.name, t.slug, t.description, t.seoTitle, t.seoDescription])),
+    sorted(values),
+  ]);
+}
+
 const versionConflict = (current: number): CatalogResult<never> => invalid([issue("version_conflict", "expectedVersion", { current })]);
 
-export function createProductService({ pool, now }: CatalogDeps) {
+export function createProductService({ pool, now, audit }: CatalogDeps) {
   async function transition(ctx: RequestContext, input: { productId: string; expectedVersion: number }, action: Extract<ProductAction, "archive" | "restore">): Promise<CatalogResult<{ productId: string; version: number; status: ProductStatus }>> {
     await ctx.authorize(CATALOG_PERMISSIONS.productsPublish);
     return runInTransaction(pool, async (tx) => {
@@ -221,6 +248,7 @@ export function createProductService({ pool, now }: CatalogDeps) {
         .set({ status: next.value, archivedAt: action === "archive" ? at : null, version, updatedAt: at })
         .where(eq(products.id, row.id));
       await tx.events.add(productEvent(action === "archive" ? CATALOG_EVENT_TYPES.productArchived : CATALOG_EVENT_TYPES.productRestored, row.id));
+      await audit?.record(tx, ctx, { type: action === "archive" ? "catalog.product.archive" : "catalog.product.restore", subject: { type: "product", id: row.id }, outcome: "success" });
       return valid({ productId: row.id, version, status: next.value });
     });
   }
@@ -251,6 +279,7 @@ export function createProductService({ pool, now }: CatalogDeps) {
           await replaceTranslations(tx.db, TRANSLATIONS, row.id, content.value);
           await writeAttributes(tx.db, row.id, descriptive.value);
           await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productCreated, row.id));
+          await audit?.record(tx, ctx, { type: "catalog.product.create", subject: { type: "product", id: row.id }, outcome: "success" });
           return valid({ productId: row.id, version: row.version });
         }),
       );
@@ -290,6 +319,8 @@ export function createProductService({ pool, now }: CatalogDeps) {
           const issues = [...issuesOf(assignment, brand, descriptive), ...(content?.ok ? await slugIssues(tx.db, content.value, product.id) : [])];
           if (issues.length > 0) return invalid(issues);
 
+          const previous = audit ? await contentOf(tx.db, product.id) : null;
+
           // Order matters: new memberships exist before the primary moves, and the old primary
           // membership is removed only after (its RESTRICT foreign key is checked immediately).
           const keep = assignment?.ok ? assignment.value.categoryIds : [...currentCategories];
@@ -311,6 +342,9 @@ export function createProductService({ pool, now }: CatalogDeps) {
             await tx.db.delete(productCategories).where(and(eq(productCategories.productId, product.id), notInArray(productCategories.categoryId, [...keep])));
           }
           await tx.events.add(productEvent(CATALOG_EVENT_TYPES.productUpdated, product.id));
+          if (audit && (await contentOf(tx.db, product.id)) !== previous) {
+            await audit.record(tx, ctx, { type: "catalog.product.update", subject: { type: "product", id: product.id }, outcome: "success" });
+          }
           return valid({ productId: product.id, version });
         }),
       );

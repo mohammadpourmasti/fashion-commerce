@@ -4,6 +4,8 @@ import { createCatalog, slugify, type AttributeView, type Catalog, type CatalogI
 import type { RequestContext } from "@/shared/kernel/authorization";
 import { getPool } from "@/shared/db/client";
 
+import { shopAudit } from "./audit";
+
 /**
  * The process-wide catalog, for the storefront and the Command Center. The pool is created lazily
  * on the first call (never at import time), so a missing DATABASE_URL only fails when a page
@@ -12,7 +14,7 @@ import { getPool } from "@/shared/db/client";
 const globalForCatalog = globalThis as typeof globalThis & { __fashionCommerceCatalog?: Catalog };
 
 export function getCatalog(): Catalog {
-  globalForCatalog.__fashionCommerceCatalog ??= createCatalog({ pool: getPool() });
+  globalForCatalog.__fashionCommerceCatalog ??= createCatalog({ pool: getPool(), audit: shopAudit });
   return globalForCatalog.__fashionCommerceCatalog;
 }
 

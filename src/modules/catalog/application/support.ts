@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 
 import { isUniqueViolation, pgErrorConstraint } from "@/shared/db/errors";
 import type { Tx } from "@/shared/db/transaction";
+import type { AuditTrail } from "@/shared/kernel/audit";
 
 import { invalid, issue, type CatalogIssue, type Validation } from "../domain/errors";
 import { REQUIRED_LOCALE, type Translation } from "../domain/localization";
@@ -20,6 +21,8 @@ export type CatalogResult<T> = Validation<T>;
 export interface CatalogDeps {
   readonly pool: Pool;
   readonly now: () => Date;
+  /** Where changes to products are recorded, in the same transaction (ADR-037). */
+  readonly audit?: AuditTrail | undefined;
 }
 
 export type Db = Tx["db"];
