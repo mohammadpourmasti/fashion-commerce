@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { loadProductOffers, type ProductOffers } from "@/composition/shop-offers";
+import { orderingTerms } from "@/composition/shop-orders";
 import type { StorefrontAttribute, StorefrontProduct } from "@/modules/catalog";
 import { localeMeta, locales, type Locale } from "@/shared/i18n/config";
 import { getDictionary, getLocale } from "@/shared/i18n/server";
@@ -101,6 +102,7 @@ async function Product({ params }: { params: PageProps<"/[locale]/products/[slug
   const { product, offers } = loaded;
   if (product.slug !== slug) redirect(productHref(locale, product.slug));
   const copy = dict.productPage;
+  const { open } = await orderingTerms();
 
   return (
     <Container className="py-8 sm:py-12">
@@ -121,6 +123,7 @@ async function Product({ params }: { params: PageProps<"/[locale]/products/[slug
           pictures={product.images.map((i) => ({ id: i.id, src: `/media/${i.storageKey}`, thumb: `/media/${thumbKeyOf(i.storageKey)}`, alt: i.alt ?? product.name, colorValueId: i.colorValueId, width: i.width, height: i.height }))}
           locale={locale}
           copy={copy}
+          order={open ? { slug: product.slugs.fa ?? product.slug, copy: dict.order } : null}
           header={
             <>
               {product.brand ? <Eyebrow>{product.brand.name}</Eyebrow> : null}

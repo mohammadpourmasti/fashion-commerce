@@ -8,10 +8,12 @@ import type { Permission, RequestContext } from "@/shared/kernel/authorization";
  * a link is only a convenience: each page authorizes again, and so does every module service.
  */
 export const ADMIN_SECTIONS = [
+  { key: "orders", permission: "commerce:orders.read" },
   { key: "products", permission: CATALOG_PERMISSIONS.productsRead },
   // Written out, not imported: this file is reached from the admin's browser code, and the commerce
   // module's index would bring the demo catalogue with it. composition.test.ts checks it matches.
   { key: "discounts", permission: "commerce:discounts.read" },
+  { key: "payment", permission: "commerce:payments.manage" },
   { key: "taxonomy", permission: CATALOG_PERMISSIONS.taxonomyManage },
   { key: "media", permission: CATALOG_PERMISSIONS.mediaManage },
   { key: "staff", permission: IDENTITY_PERMISSIONS.usersRead },

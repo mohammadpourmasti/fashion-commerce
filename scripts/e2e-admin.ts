@@ -13,7 +13,9 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -56,6 +58,23 @@ async function seed(databaseUrl: string, authSecret: string, password: string): 
   }
 }
 
+/** Answers like Kavenegar's verify lookup and appends what was asked to a file as {to, template, tokens}. */
+async function standInForKavenegar(file: string): Promise<{ server: Server; port: number }> {
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    request.on("end", () => {
+      const form = new URLSearchParams(body);
+      const tokens = ["token", "token2", "token3"].map((name) => form.get(name)).filter((value): value is string => value !== null);
+      appendFileSync(file, `${JSON.stringify({ to: form.get("receptor"), template: form.get("template") === "avenoor-otp" ? "otp" : "order", tokens })}\n`);
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ return: { status: 200, message: "ok" } }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, port: (server.address() as AddressInfo).port };
+}
+
 function playwright(env: NodeJS.ProcessEnv): Promise<number> {
   const child = spawn(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "admin.spec.ts", ...process.argv.slice(2)], { stdio: "inherit", env });
   return new Promise((resolve, reject) => {
@@ -69,6 +88,10 @@ async function main(): Promise<void> {
   const db = await createTestDatabase();
   // Uploaded pictures go to a directory of their own, removed afterwards.
   const mediaDirectory = mkdtempSync(join(tmpdir(), "fc-e2e-media-"));
+  // A stand-in for Kavenegar on this machine: it writes each message to a file, so the test can read
+  // the code (ADR-049). The shop sends through its real adapter.
+  const smsOutbox = join(mediaDirectory, "sms-outbox.jsonl");
+  const smsService = await standInForKavenegar(smsOutbox);
   try {
     await migrateUp(db.pool, { directory: MIGRATIONS_DIRECTORY, appRole: db.appRole });
     const databaseUrl = asApplication(db);
@@ -83,8 +106,13 @@ async function main(): Promise<void> {
       E2E_EDITOR_EMAIL: EDITOR_EMAIL,
       E2E_STAFF_PASSWORD: password,
       MEDIA_DIR: mediaDirectory,
+      SMS_PROVIDER: "kavenegar",
+      KAVENEGAR_API_KEY: "e2e-stand-in-key",
+      KAVENEGAR_BASE_URL: `http://127.0.0.1:${smsService.port}`,
+      E2E_SMS_OUTBOX: smsOutbox,
     });
   } finally {
+    smsService.server.close();
     rmSync(mediaDirectory, { recursive: true, force: true });
     await db.cleanup();
   }

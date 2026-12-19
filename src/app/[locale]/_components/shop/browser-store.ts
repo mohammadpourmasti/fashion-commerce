@@ -8,6 +8,8 @@ import { useSyncExternalStore } from "react";
  */
 export const CART_KEY = "avenor.demo.cart";
 export const WISH_KEY = "avenor.demo.wishlist";
+/** The bag for real products (ADR-048). */
+export const SHOP_BAG_KEY = "avenoor.bag";
 const memory = new Map<string, string>();
 /** Keys whose latest value the browser refused to save; for these, memory is newer than storage. */
 const unsaved = new Set<string>();
@@ -37,7 +39,7 @@ export function write(key: string, value: unknown) {
 
 /** Another tab changed storage (a null key means it was cleared): its value is now the newest. */
 function forget(key: string | null) {
-  for (const k of key === null ? [CART_KEY, WISH_KEY] : [key]) {
+  for (const k of key === null ? [CART_KEY, WISH_KEY, SHOP_BAG_KEY] : [key]) {
     unsaved.delete(k);
     memory.delete(k);
   }

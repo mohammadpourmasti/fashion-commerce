@@ -16,8 +16,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** The colour of each section's card (see .admin-wash). Decoration only: it carries no meaning. */
 const tones: Record<AdminSectionKey, "wine" | "plum" | "champagne" | "rose" | "stone"> = {
+  orders: "plum",
   products: "wine",
   discounts: "rose",
+  payment: "champagne",
   taxonomy: "plum",
   media: "champagne",
   staff: "rose",

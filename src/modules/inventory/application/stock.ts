@@ -56,6 +56,8 @@ export function createInventory({ pool, audit }: InventoryOptions) {
       const actor = ctx.actor.kind === "user" ? ctx.actor.userId : null;
       try {
         const rows = await runInTransaction(pool, async (tx) => {
+          // Pieces held for orders that were never paid must not stop a count.
+          await tx.db.execute(sql`SELECT inventory_release_expired(ARRAY[${input.variantId}::uuid])`);
           const set = await tx.db.execute<{ on_hand: number; movement_id: string }>(
             sql`SELECT on_hand, movement_id FROM inventory_set_on_hand(${input.variantId}::uuid, ${DEFAULT_LOCATION}, ${input.quantity}, ${input.kind ?? "stocktake"}, ${input.requestId}, ${actor}::uuid, ${(input.note ?? "").slice(0, 500)}, ${expected}::integer)`,
           );

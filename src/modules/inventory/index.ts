@@ -19,4 +19,5 @@ export const inventoryModule = {
 export { INVENTORY_PERMISSIONS, inventoryAuthorization } from "./domain/permissions";
 export { DEFAULT_LOCATION, parseQuantity, STOCK_KINDS, STOCK_MAX, type StockIssue, type StockIssueCode, type StockKind, type StockResult } from "./domain/stock";
 export { createInventory, type Inventory, type InventoryOptions } from "./application/stock";
+export { holdStock, keepHold, releaseHold, sellHold, type HoldItem } from "./application/holds";
 export { availabilityOf, createStorefrontStock, LOW_STOCK_AT, type Availability, type StorefrontStock, type StorefrontStockOptions } from "./application/storefront-stock";

@@ -14,6 +14,12 @@ const managedKeys = [
   "DATABASE_POOL_MAX",
   "AUTH_SECRET",
   "S3_ENDPOINT",
+  "SMS_PROVIDER",
+  "KAVENEGAR_API_KEY",
+  "KAVENEGAR_OTP_TEMPLATE",
+  "KAVENEGAR_ORDER_TEMPLATE",
+  "SMS_OUTBOX_FILE",
+  "KAVENEGAR_BASE_URL",
   "S3_REGION",
   "S3_BUCKET",
   "S3_ACCESS_KEY_ID",
@@ -124,6 +130,19 @@ describe("getServerEnv", () => {
   it("validates the S3 endpoint as a URL", async () => {
     const { getServerEnv } = await loadEnv({ S3_ENDPOINT: "storage.internal" });
     expect(() => getServerEnv()).toThrow(/S3_ENDPOINT/);
+  });
+
+  it("reads the text message settings, with the template names defaulted", async () => {
+    const none = await loadEnv();
+    expect(none.getServerEnv()).toMatchObject({ SMS_PROVIDER: undefined, KAVENEGAR_OTP_TEMPLATE: "avenoor-otp", KAVENEGAR_ORDER_TEMPLATE: "avenoor-order" });
+    const set = await loadEnv({ SMS_PROVIDER: "kavenegar", KAVENEGAR_API_KEY: "k".repeat(20), KAVENEGAR_OTP_TEMPLATE: "my-otp" });
+    expect(set.getServerEnv()).toMatchObject({ SMS_PROVIDER: "kavenegar", KAVENEGAR_OTP_TEMPLATE: "my-otp" });
+    const wrong = await loadEnv({ SMS_PROVIDER: "twilio" });
+    expect(() => wrong.getServerEnv()).toThrow(/SMS_PROVIDER/);
+    const local = await loadEnv({ KAVENEGAR_BASE_URL: "http://127.0.0.1:4010" });
+    expect(local.getServerEnv().KAVENEGAR_BASE_URL).toBe("http://127.0.0.1:4010");
+    const elsewhere = await loadEnv({ KAVENEGAR_BASE_URL: "https://evil.example" });
+    expect(() => elsewhere.getServerEnv()).toThrow(/KAVENEGAR_BASE_URL/);
   });
 
   it("validates the migration URL, app role and pool size", async () => {

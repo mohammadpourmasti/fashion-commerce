@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 
 import { runInTransaction } from "@/shared/db/transaction";
@@ -38,7 +38,8 @@ export function createStorefrontStock({ pool }: StorefrontStockOptions) {
       if (ids.length === 0) return result;
       const rows = await runInTransaction(pool, (tx) =>
         tx.db
-          .select({ variantId: stockLevels.variantId, onHand: stockLevels.onHand, reserved: stockLevels.reserved })
+          .select({ variantId: stockLevels.variantId, onHand: stockLevels.onHand, // A hold whose time has run out no longer counts, even before anything has released it.
+            reserved: sql<number>`${stockLevels.reserved} - coalesce((SELECT sum(h.quantity) FROM stock_holds h WHERE h.variant_id = "stock_levels"."variant_id" AND h.location = "stock_levels"."location" AND h.state = 'held' AND h.expires_at < now()), 0)::integer`.mapWith(Number) })
           .from(stockLevels)
           .where(and(inArray(stockLevels.variantId, ids), eq(stockLevels.location, DEFAULT_LOCATION))),
       );

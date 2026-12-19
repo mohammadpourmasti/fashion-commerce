@@ -51,6 +51,19 @@ const serverSchema = z.object({
   MEDIA_DIR: z.string().min(1).optional(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).optional(),
   AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters").optional(),
+  /**
+   * Which service sends text messages (ADR-049). Unset: none, so mobile numbers cannot be confirmed
+   * and nobody is texted. "outbox" writes messages to SMS_OUTBOX_FILE for tests and previews and is
+   * refused in production.
+   */
+  SMS_PROVIDER: z.enum(["kavenegar", "outbox"]).optional(),
+  KAVENEGAR_API_KEY: z.string().min(10).optional(),
+  /** Only for tests: a stand-in for the service on this machine (http://127.0.0.1:port). Never set it in production. */
+  KAVENEGAR_BASE_URL: z.url().refine((url) => /^https:\/\/api\.kavenegar\.com\/?$/.test(url) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url), "must be Kavenegar or a server on this machine").optional(),
+  /** Names of the two verify templates approved in the Kavenegar panel. */
+  KAVENEGAR_OTP_TEMPLATE: z.string().min(1).default("avenoor-otp"),
+  KAVENEGAR_ORDER_TEMPLATE: z.string().min(1).default("avenoor-order"),
+  SMS_OUTBOX_FILE: z.string().min(1).optional(),
   S3_ENDPOINT: z.url().optional(),
   S3_REGION: z.string().min(1).optional(),
   S3_BUCKET: z.string().min(1).optional(),

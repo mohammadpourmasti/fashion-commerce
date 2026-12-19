@@ -930,3 +930,48 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Still not recorded: categories, brands, colours and sizes, and pictures added to the library.
 - Product edits say that the product was edited, not which field changed.
 - Changes made before this step have no record.
+
+## ADR-048 — Orders paid by card-to-card transfer
+
+**Status:** Accepted · 2026-12-17
+
+**Context:** The shop cannot get eNamad or a payment gateway yet. The owner wants to take orders now, with shoppers paying to a bank card, and approved the tables this needs.
+
+**Decision:**
+
+- Ordering is open only while the owner has saved a card and a way for shoppers to reach the shop, and has switched it on (`/admin/payment`, `commerce:payments.manage`). Closed, or with a database that cannot be read, the shop behaves as before.
+- The bag is kept in the browser and holds only product address, variant id and quantity. Names, prices, the shipping fee and availability are read on the server, and an order is refused when the total the shopper saw is no longer the total. Discount codes are not part of this step; automatic discounts apply.
+- The browser makes the order's secret (32 random bytes); only its SHA-256 is stored. The link `/{locale}/orders/{secret}` is the shopper's only way back to the order: no account, no index, `referrer: no-referrer`. Sending the same order twice gives the same order.
+- Placing an order holds its pieces (`stock_holds`, added to `stock_levels.reserved`) for 2 hours, all or nothing, through `SECURITY DEFINER` functions, so the application role cannot write reserved counts itself. Expired holds stop counting at once for readers and are released by the next hold or stock count of that variant.
+- The shopper enters the bank's tracking number; that keeps the hold until staff decide. A tracking number proves nothing: staff confirm only after seeing the money in the bank account. Confirming takes the pieces out of stock (a stock movement of kind `adjustment`, noted with the order number), or is refused if they are gone. Cancelling releases them.
+- States: awaiting payment (or expired), payment to check, confirmed, sent, cancelled. Staff need `commerce:orders.read` to see orders and `commerce:orders.manage` to move them; the new system role `order_manager` has both. Only the owner holds `commerce:payments.manage`, so no other role can change where the money goes. Each staff step and each change of the card is in the activity log, the card by its last four digits.
+- Migration 0006 adds `payment_settings`, `orders`, `order_lines` and `stock_holds`.
+
+**Consequences:**
+
+- Deploying this needs migration 0006 before the new code runs (stock reads and counts use it), and then `npm run identity:sync`.
+- There is no rate limit by address (no trusted proxy yet, ADR-037). One mobile number can have three unresolved orders (unpaid and in time, or reported as paid) of at most ten lines of ten pieces. That limits careless abuse only: an unpaid order holds stock for two hours, a reported one until staff confirm or cancel it, and someone inventing mobile numbers and tracking numbers can do this many times.
+- A tracking number is accepted after the two hours too. If the pieces are gone, or the number is at its limit, nothing is kept aside and confirming looks for the pieces again.
+- No message is sent to the shopper or the owner: the owner looks at the panel, the shopper at their link. (The owner's message and the confirmation of numbers came with ADR-049.)
+- Not included: refunds and returns in the panel, editing an order, invoices, discount codes, accounts, deleting old orders' personal data. A confirmed order cannot be cancelled in the panel.
+
+## ADR-049 — Text messages: confirming mobile numbers, and news of orders for the owner
+
+**Status:** Accepted
+
+**Context:** A tracking number proves nothing, so staff must check the bank, and the owner needs to know when a payment waits to be checked. Orders are placed with a typed mobile number that nobody confirmed, so anyone could fill another person's order limit (ADR-048). The owner chose Kavenegar. Customer accounts with mobile sign-in ("my orders") are a later step, not part of this one.
+
+**Decision:**
+
+- `SmsPort` (`src/shared/sms`) names two messages, `otp` and `order`, and their values; the wording lives in templates approved in the Kavenegar panel (`KAVENEGAR_OTP_TEMPLATE`, default `avenoor-otp`, one value; `KAVENEGAR_ORDER_TEMPLATE`, default `avenoor-order`, the order number and the total in toman). The adapter uses Kavenegar's verify lookup over `fetch`; its errors never carry the key or the number. `SMS_PROVIDER=outbox` writes messages to a file for previews and is refused when `APP_ENV` is production. Without `SMS_PROVIDER` no service exists: nothing is sent, and confirming numbers cannot be switched on.
+- Settings (`payment_settings`, migration 0007): `notify_phone` (the owner's mobile; empty means no message) and `verify_phone` (shoppers must confirm their number). Saving `verify_phone` is refused when no service is set up, and the shop closes rather than ask for codes that cannot be sent.
+- A code is six digits, lives 10 minutes, allows 5 tries and is kept only as a hash. Limits: one code per minute and five per hour for a number, 200 per hour for the shop (the SMS bill). The right code is exchanged for a ticket (32 random bytes, hash stored, 30 minutes, bound to the number, single use). `orders.place` takes the ticket as its last refusing step in the order's transaction, so an order that is refused leaves the ticket usable; the same order sent twice is still the same order.
+- When a shopper's report moves an order to payment review, the owner's number is texted after the transaction. A failure is logged without details and never undoes or fails the report.
+- Migration 0007 adds the two columns and `phone_codes` (the application role can read, insert and update it, not delete).
+
+**Consequences:**
+
+- Deploying this needs migration 0007 before the new code, an account, an API key and two approved templates in Kavenegar, and `SMS_PROVIDER=kavenegar` with `KAVENEGAR_API_KEY`. Until then nothing changes for shoppers.
+- Used codes and tickets are kept (no deletion yet). A mobile number is personal data held in `phone_codes` as typed.
+- Texting a number at the owner's expense can still be triggered by someone asking for codes for other people's numbers, bounded by the limits above.
+- The owner is told only about reported payments, not about orders that were placed and not paid. If the SMS service is down the owner is not told and finds the order in the panel.

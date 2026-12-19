@@ -61,6 +61,8 @@ describe("admin sections", () => {
   it("each need a permission that exists, and have a name in every language", () => {
     const known = new Set<string>(applicationAuthorization.permissions.map((p) => p.key));
     expect(findAdminSection("discounts")?.permission).toBe(COMMERCE_PERMISSIONS.discountsRead);
+    expect(findAdminSection("orders")?.permission).toBe(COMMERCE_PERMISSIONS.ordersRead);
+    expect(findAdminSection("payment")?.permission).toBe(COMMERCE_PERMISSIONS.paymentsManage);
     for (const section of ADMIN_SECTIONS) {
       expect(known.has(section.permission), section.key).toBe(true);
       for (const dict of Object.values(dictionaries)) expect(dict.admin.sections[section.key]).toBeTruthy();

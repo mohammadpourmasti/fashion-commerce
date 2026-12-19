@@ -11,7 +11,10 @@ const src = resolve(process.cwd(), "src");
 
 /** The project files a source file loads at run time; type-only imports are erased by the compiler. */
 function runtimeImports(file: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const code = readFileSync(file, "utf8");
+  // A "use server" module stays on the server: the browser only gets a reference to each action.
+  if (/^\s*["']use server["']/.test(code)) return [];
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
@@ -72,7 +75,7 @@ describe("code that must run without the demo catalogue", () => {
   });
 
   it("keeps the header count down to the shared rules and the browser store", () => {
-    expect(loadedBy(`${shop}/bag-count.tsx`)).toEqual([`${shop}/bag-count.tsx`, `${shop}/browser-store.ts`, "shared/cart/cart-lines.ts", "shared/money/money.ts"]);
+    expect(loadedBy(`${shop}/bag-count.tsx`)).toEqual(["app/[locale]/_components/orders/bag.ts", `${shop}/bag-count.tsx`, `${shop}/browser-store.ts`, "shared/cart/cart-lines.ts", "shared/money/money.ts"]);
   });
 
   it("is checked by a walk that does find the catalogue where it is used", () => {

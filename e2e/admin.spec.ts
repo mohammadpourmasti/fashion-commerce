@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { Client } from "pg";
 import sharp from "sharp";
 
 /**
@@ -120,7 +122,7 @@ test.describe("admin with a prepared database", () => {
       await signIn(page, owner!, password!, locale);
       await expect(page).toHaveURL(new RegExp(`/${locale}/admin$`));
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(copy[locale].overview);
-      await expect(page.locator("nav li").filter({ has: page.locator(`a[href^="/${locale}/admin/"]`) })).toHaveCount(6);
+      await expect(page.locator("nav li").filter({ has: page.locator(`a[href^="/${locale}/admin/"]`) })).toHaveCount(8);
 
       const session = (await context.cookies()).find((cookie) => cookie.name === "session")!;
       expect(session).toMatchObject({ httpOnly: true, sameSite: "Lax", path: "/" });
@@ -542,6 +544,151 @@ test.describe("admin with a prepared database", () => {
     await page.goto("/en/women");
     await expect(card).toContainText("4,850,000 Toman");
     await expect(card.locator("s")).toHaveCount(0);
+
+    // Card-to-card orders. The owner enters the card and opens ordering; the number is a published test number.
+    await page.goto("/en/admin/payment");
+    const payment = page.getByRole("region", { name: "Card-to-card payment" });
+    await expect(payment).toContainText("Ordering is closed");
+    await payment.locator('[name="cardNumber"]').fill("4111 1111 1111 1112");
+    await payment.locator('[name="holderName"]').fill("Test Holder");
+    await payment.locator('[name="shipping"]').fill("50000");
+    await payment.locator('[name="enabled"]').check();
+    await payment.getByRole("button", { name: "Save" }).click();
+    await expect(payment.getByRole("alert")).toContainText("This is not a valid card number.");
+    await payment.locator('[name="cardNumber"]').fill("4111 1111 1111 1111");
+    await payment.locator('[name="holderName"]').fill("Test Holder");
+    await payment.locator('[name="shipping"]').fill("50000");
+    await payment.locator('[name="enabled"]').check();
+    await payment.getByRole("button", { name: "Save" }).click();
+    await expect(payment.getByRole("alert")).toContainText("enter how shoppers can reach you");
+    await payment.locator('[name="cardNumber"]').fill("4111 1111 1111 1111");
+    await payment.locator('[name="holderName"]').fill("Test Holder");
+    await payment.locator('[name="shipping"]').fill("50000");
+    await payment.locator('[name="contact"]').fill("shop-test-contact");
+    await payment.locator('[name="notifyPhone"]').fill("12");
+    await payment.getByRole("button", { name: "Save" }).click();
+    await expect(payment.getByRole("alert")).toContainText("Enter your mobile number like 09121234567");
+    await payment.locator('[name="notifyPhone"]').fill("09350000000");
+    await payment.locator('[name="verifyPhone"]').check();
+    await payment.locator('[name="enabled"]').check();
+    await payment.getByRole("button", { name: "Save" }).click();
+    await expect(payment).toContainText("Ordering is open");
+
+    // The shopper: pick the size, put it in the bag, give an address, see the card, enter the tracking number.
+    await page.goto("/en/women");
+    await card.click();
+    const addToBag = page.getByRole("button", { name: "Add to bag" });
+    await expect(addToBag).toBeDisabled();
+    await page.getByText(inStockSize, { exact: true }).click();
+    await addToBag.click();
+    await expect(page.getByText("Added to your bag.")).toBeVisible();
+    await page.getByRole("link", { name: "View bag" }).click();
+    await expect(page).toHaveURL(/\/en\/cart$/);
+    await expect(page.getByRole("link", { name: `Ava blazer ${unique}`, exact: true })).toBeVisible();
+    await expect(page.getByText("4,900,000 Toman")).toBeVisible();
+    await page.getByRole("link", { name: "Continue to delivery details" }).click();
+    await expect(page).toHaveURL(/\/en\/checkout$/);
+    const place = page.getByRole("button", { name: "Place the order and see the card number" });
+    await place.click();
+    await expect(page.getByText("Enter the recipient's name.")).toBeVisible();
+    await page.getByLabel("Full name of the recipient").fill("Sara Test");
+    await page.getByLabel("Mobile number").fill("۰۹۱۲۱۲۳۴۵۶۷");
+    await page.getByLabel("City").fill("Tehran");
+    await page.getByLabel("Postal code (10 digits)").fill("1234567890");
+    await page.getByLabel("Full address").fill("Test street 1");
+    // The number is confirmed with a code that is "texted" to the outbox file.
+    await place.click();
+    await expect(page.getByText("Confirm this mobile number with the code we text you first.")).toBeVisible();
+    await page.getByRole("button", { name: "Send a code to this number" }).click();
+    await expect(page.getByText("A code was sent to this number by text message.")).toBeVisible();
+    const texts = () => readFileSync(process.env.E2E_SMS_OUTBOX ?? "", "utf8").trim().split("\n").map((line) => JSON.parse(line) as { to: string; template: string; tokens: string[] });
+    const sentCode = texts().filter((m) => m.template === "otp" && m.to === "09121234567").at(-1)?.tokens[0] ?? "";
+    expect(sentCode).toMatch(/^\d{6}$/);
+    await page.getByLabel("Code from the text message").fill(sentCode === "000000" ? "111111" : "000000");
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(page.getByText("This code is wrong or has expired.")).toBeVisible();
+    await page.getByLabel("Code from the text message").fill(sentCode);
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(page.getByText("Your mobile number is confirmed.")).toBeVisible();
+    await place.click();
+    await expect(page).toHaveURL(/\/en\/orders\/[A-Za-z0-9_-]{43}$/);
+    const orderUrl = page.url();
+    await expect(page.getByText("Waiting for your payment")).toBeVisible();
+    await expect(page.getByText("4111 1111 1111 1111")).toBeVisible();
+    await expect(page.getByText("That is 49,000,000 rial")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy in rial" })).toBeVisible();
+    await expect(page.getByText("shop-test-contact")).toBeVisible();
+    await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
+    await page.getByLabel("Tracking number of your transfer").fill("12");
+    await page.getByRole("button", { name: "I have paid" }).click();
+    await expect(page.getByText("Enter the tracking number from your bank's receipt")).toBeVisible();
+    await page.getByLabel("Tracking number of your transfer").fill("۹۸۷۶۵۴");
+    await page.getByRole("button", { name: "I have paid" }).click();
+    await expect(page.getByText("We are checking your payment")).toBeVisible();
+    // The owner's number was texted the order number and the total in toman.
+    expect(texts().filter((m) => m.template === "order")).toEqual([{ to: "09350000000", template: "order", tokens: ["1001", "4900000"] }]);
+    // Once reported, the card number is no longer on the page.
+    await expect(page.getByText("4111 1111 1111 1111")).toHaveCount(0);
+
+    // The owner finds it, confirms the money arrived, and the piece leaves the stock.
+    await page.goto("/en/admin/orders?state=payment_review");
+    await page.getByRole("region", { name: "Check payment" }).getByRole("link", { name: "Order 1001" }).click();
+    await expect(page.getByRole("region", { name: "Deliver to" })).toContainText("09121234567");
+    const orderPayment = page.getByRole("region", { name: "Payment" });
+    await expect(orderPayment).toContainText("987654");
+    await orderPayment.getByRole("button", { name: "I received the money, confirm" }).click();
+    await expect(orderPayment.getByRole("button", { name: "Mark as sent" })).toBeVisible();
+    await page.goto(editorUrl);
+    await expect(priced.locator('[name="stock"]')).toHaveValue("11");
+    await page.goto("/en/admin/orders");
+    await page.getByRole("link", { name: "Order 1001" }).click();
+    await page.getByRole("button", { name: "Mark as sent" }).click();
+    await expect(page.getByText("This order has been sent.")).toBeVisible();
+    await page.goto(orderUrl);
+    await expect(page.getByText("Your parcel is on its way.")).toBeVisible();
+
+    // A shopper who paid but came back after the time ran out: no card any more, but the tracking number is still taken.
+    await page.goto("/en/women");
+    await card.click();
+    await page.getByText(inStockSize, { exact: true }).click();
+    await addToBag.click();
+    await page.getByRole("link", { name: "View bag" }).click();
+    await page.getByRole("link", { name: "Continue to delivery details" }).click();
+    await page.getByLabel("Full name of the recipient").fill("Late Test");
+    await page.getByLabel("Mobile number").fill("09127654321");
+    await page.getByLabel("City").fill("Tehran");
+    await page.getByLabel("Postal code (10 digits)").fill("1234567890");
+    await page.getByLabel("Full address").fill("Test street 2");
+    await page.getByRole("button", { name: "Send a code to this number" }).click();
+    await expect(page.getByText("A code was sent to this number by text message.")).toBeVisible();
+    const lateCode = texts().filter((m) => m.template === "otp" && m.to === "09127654321").at(-1)?.tokens[0] ?? "";
+    await page.getByLabel("Code from the text message").fill(lateCode);
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(page.getByText("Your mobile number is confirmed.")).toBeVisible();
+    await place.click();
+    await expect(page).toHaveURL(/\/en\/orders\/[A-Za-z0-9_-]{43}$/);
+    const database = new Client({ connectionString: process.env.DATABASE_URL });
+    await database.connect();
+    try {
+      await database.query("UPDATE orders SET expires_at = now() - interval '1 minute' WHERE number = 1002");
+    } finally {
+      await database.end();
+    }
+    await page.reload();
+    await expect(page.getByText("The time to pay has ended")).toBeVisible();
+    await expect(page.getByText("4111 1111 1111 1111")).toHaveCount(0);
+    await page.getByLabel("Tracking number of your transfer").fill("555666");
+    await page.getByRole("button", { name: "I have paid" }).click();
+    await expect(page.getByText("We are checking your payment")).toBeVisible();
+
+    // Switched off again, the shop takes no orders.
+    await page.goto("/en/admin/payment");
+    await payment.locator('[name="enabled"]').uncheck();
+    await payment.getByRole("button", { name: "Save" }).click();
+    await expect(payment).toContainText("Ordering is closed");
+    await page.goto("/en/women");
+    await card.click();
+    await expect(page.getByText("Ordering online is not open yet.")).toBeVisible();
 
     // A product with one version only: no colours or sizes to change later, and no button that cannot work.
     await page.goto("/en/admin/products");

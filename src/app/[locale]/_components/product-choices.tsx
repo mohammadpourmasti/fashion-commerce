@@ -1,10 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { localeMeta, type Locale } from "@/shared/i18n/config";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
+import { Button } from "@/shared/ui";
+import { addToBag } from "./orders/bag";
 import { PriceLine } from "./price-line";
 import { chosenVariant, fitting, optionAvailable, picturesFor, priceOf, startingSelection, type ChoiceAxis, type ChoicePrice, type ChoiceStock, type ChoiceVariant, type Selection } from "./shop-choices";
 
@@ -24,8 +27,9 @@ const optionState = (on: boolean, available: boolean) => (on ? "border-espresso 
 /**
  * The real product page's pictures and choices (ADR-045): a gallery that follows the picked colour, the
  * colour and size (or other) choices, the price of what is picked, and whether it is in stock. The
- * title and the description arrive as server-rendered `header` and `details`. There is no "add to bag":
- * ordering is not open yet, and the page says so.
+ * title and the description arrive as server-rendered `header` and `details`. While the shop takes
+ * orders (`order`, ADR-048) the picked combination can be put in the bag; otherwise the page says that
+ * ordering is not open.
  */
 export function ProductChoices({
   axes,
@@ -37,6 +41,7 @@ export function ProductChoices({
   copy,
   header,
   details,
+  order,
 }: {
   axes: readonly ChoiceAxis[];
   variants: readonly ChoiceVariant[];
@@ -47,7 +52,9 @@ export function ProductChoices({
   copy: Dictionary["productPage"];
   header: ReactNode;
   details: ReactNode;
+  order: { readonly slug: string; readonly copy: Dictionary["order"] } | null;
 }) {
+  const [added, setAdded] = useState<"added" | "full" | null>(null);
   const [selection, setSelection] = useState<Selection>(() => startingSelection(axes));
   const [view, setView] = useState(0);
   const group = useId();
@@ -67,6 +74,7 @@ export function ProductChoices({
 
   const pick = (axisId: string, valueId: string) => {
     setSelection((s) => ({ ...s, [axisId]: valueId }));
+    setAdded(null);
     if (axisId === colorAxis?.id) setView(0);
   };
 
@@ -143,7 +151,33 @@ export function ProductChoices({
           </fieldset>
         ))}
 
-        <p className="mt-6 border-t border-espresso/15 pt-4 text-sm text-stone-ink">{copy.ordering}</p>
+        {order ? (
+          <div className="mt-6 border-t border-espresso/15 pt-5">
+            <Button
+              type="button"
+              className="w-full justify-center"
+              disabled={!chosen || !prices[chosen.id] || (availability?.state ?? "out") === "out"}
+              onClick={() => chosen && setAdded(addToBag(order.slug, chosen.id) ? "added" : "full")}
+            >
+              {order.copy.addToBag}
+            </Button>
+            <div role="status" className="mt-2 text-sm">
+              {added === "added" ? (
+                <p className="flex flex-wrap items-center gap-x-4">
+                  {order.copy.added}
+                  <Link href={`/${locale}/cart`} prefetch={false} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                    {order.copy.viewBag}
+                  </Link>
+                </p>
+              ) : added === "full" ? (
+                <p className="text-danger">{order.copy.bagFull}</p>
+              ) : null}
+            </div>
+            <p className="mt-2 text-xs text-stone-ink">{order.copy.payNote}</p>
+          </div>
+        ) : (
+          <p className="mt-6 border-t border-espresso/15 pt-4 text-sm text-stone-ink">{copy.ordering}</p>
+        )}
         <div className="mt-6">{details}</div>
       </div>
     </div>

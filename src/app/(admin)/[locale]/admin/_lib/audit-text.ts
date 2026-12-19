@@ -70,5 +70,7 @@ function shopValues(entry: AuditView, dict: Dictionary, locale: Locale): Record<
     price: price("amountMinor"),
     previous: price("previousAmountMinor"),
     compareNote,
+    number: number("number") === null ? "—" : new Intl.NumberFormat(intl, { useGrouping: false }).format(number("number")!),
+    card: isolate(word("card") || "—"),
   };
 }

@@ -20,7 +20,8 @@ let discounts: Discounts;
 
 beforeEach(async () => {
   db = await createTestDatabase();
-  await migrateUp(db.pool, { directory: REAL_MIGRATIONS, appRole: db.appRole });
+  // Up to its own migration, so the revert below reverts 0005 and not a later one.
+  await migrateUp(db.pool, { directory: REAL_MIGRATIONS, appRole: db.appRole, to: 5 });
   appPool = createPool(db.url, { max: 8, options: `-c role=${db.appRole}` });
   discounts = createDiscounts({ pool: appPool });
 });
