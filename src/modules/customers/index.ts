@@ -15,3 +15,5 @@ export const customersModule = {
   owns: ["customer", "address", "sizeProfile", "consent"],
   dependsOn: ["identity"],
 } as const satisfies ModuleDescriptor;
+
+export { createCustomers, CUSTOMER_SESSION_DAYS, CUSTOMER_SESSIONS_MAX, type CustomerSession, type Customers, type CustomersOptions, type SignedInCustomer } from "./application/customers";

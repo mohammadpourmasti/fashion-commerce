@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { getServerEnv } from "@/config/env";
 import { createDiscounts, createOrders, createPaymentSettings, createPhoneVerification, createPricing, createStorefrontPrices, type Discounts, type Orders, type PaymentSettingsService, type PhoneVerification, type Pricing, type StorefrontPrices } from "@/modules/commerce";
+import { createCustomers, type Customers } from "@/modules/customers";
 import { createInventory, createStorefrontStock, type Inventory, type StorefrontStock } from "@/modules/inventory";
 import { getPool } from "@/shared/db/client";
 import { createLocalStorage } from "@/shared/storage/local-storage";
@@ -11,7 +12,7 @@ import { shopAudit } from "./audit";
 import { getSms } from "./sms";
 
 /** Process-wide price and stock services for the Command Center (ADR-042). Server-only; the pool is created on first use. */
-const globalForStore = globalThis as typeof globalThis & { __fashionCommercePricing?: Pricing; __fashionCommerceInventory?: Inventory; __fashionCommerceDiscounts?: Discounts; __fashionCommerceShopPrices?: StorefrontPrices; __fashionCommerceShopStock?: StorefrontStock; __fashionCommerceOrders?: Orders; __fashionCommercePayment?: PaymentSettingsService; __fashionCommercePhone?: PhoneVerification };
+const globalForStore = globalThis as typeof globalThis & { __fashionCommercePricing?: Pricing; __fashionCommerceInventory?: Inventory; __fashionCommerceDiscounts?: Discounts; __fashionCommerceShopPrices?: StorefrontPrices; __fashionCommerceShopStock?: StorefrontStock; __fashionCommerceOrders?: Orders; __fashionCommercePayment?: PaymentSettingsService; __fashionCommercePhone?: PhoneVerification; __fashionCommerceCustomers?: Customers };
 
 export function getPricing(): Pricing {
   globalForStore.__fashionCommercePricing ??= createPricing({ pool: getPool(), audit: shopAudit });
@@ -43,6 +44,12 @@ export function getPaymentSettings(): PaymentSettingsService {
 export function getPhoneVerification(): PhoneVerification {
   globalForStore.__fashionCommercePhone ??= createPhoneVerification({ pool: getPool(), sms: getSms() });
   return globalForStore.__fashionCommercePhone;
+}
+
+/** Shoppers who sign in with a texted code, and their sessions (ADR-050). */
+export function getCustomers(): Customers {
+  globalForStore.__fashionCommerceCustomers ??= createCustomers({ pool: getPool() });
+  return globalForStore.__fashionCommerceCustomers;
 }
 
 const RIAL_PER_TOMAN = 10;

@@ -681,6 +681,39 @@ test.describe("admin with a prepared database", () => {
     await page.getByRole("button", { name: "I have paid" }).click();
     await expect(page.getByText("We are checking your payment")).toBeVisible();
 
+    // The first shopper comes back without the link: signs in with a code texted to the number, sees the order, and signs out.
+    await page.goto("/en/account/orders/1001");
+    await expect(page.getByText("Your sign-in has ended.")).toBeVisible();
+    // A minute has to pass between two codes for one number; this test does not wait for it.
+    const clockDatabase = new Client({ connectionString: process.env.DATABASE_URL });
+    await clockDatabase.connect();
+    try {
+      await clockDatabase.query("UPDATE phone_codes SET created_at = created_at - interval '2 minutes' WHERE phone = '09121234567'");
+    } finally {
+      await clockDatabase.end();
+    }
+    await page.goto("/en/account");
+    await page.getByLabel("Mobile number").fill("۰۹۱۲۱۲۳۴۵۶۷");
+    await page.getByRole("button", { name: "Send me a code" }).click();
+    await expect(page.getByText("A code was sent to this number by text message.")).toBeVisible();
+    const signInCode = texts().filter((m) => m.template === "otp" && m.to === "09121234567").at(-1)?.tokens[0] ?? "";
+    await page.getByLabel("Code from the text message").fill(signInCode === "000000" ? "111111" : "000000");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByText("This code is wrong or has expired.")).toBeVisible();
+    await page.getByLabel("Code from the text message").fill(signInCode);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Order 1001/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Order 1002/ })).toHaveCount(0);
+    await page.getByRole("link", { name: /Order 1001/ }).click();
+    await expect(page.getByRole("heading", { name: "Order 1001" })).toBeVisible();
+    await expect(page.getByText("Your parcel is on its way.")).toBeVisible();
+    await page.goto("/en/account/orders/1002");
+    await expect(page.getByText("This order was not found.")).toBeVisible();
+    await page.goto("/en/account");
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByLabel("Mobile number")).toBeVisible();
+
     // Switched off again, the shop takes no orders.
     await page.goto("/en/admin/payment");
     await payment.locator('[name="enabled"]').uncheck();

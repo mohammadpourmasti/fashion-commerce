@@ -44,7 +44,8 @@ export {
   type DiscountStatus,
 } from "./domain/discounts";
 export { HOLD_MINUTES, latinDigits, LINE_QUANTITY_MAX, ORDER_LINES_MAX, ORDER_STATUSES, type CustomerInput, type OrderIssue, type OrderIssueCode, type OrderResult, type OrderState, type OrderStatus } from "./domain/orders";
-export { createOrders, ORDER_LIST_MAX, type OrderLine, type OrderLineInput, type Orders, type OrdersOptions, type OrderSummary, type PlaceOrderInput, type ShopperOrder, type StaffOrder } from "./application/orders";
+export { normalizePhone } from "./domain/orders";
+export { createOrders, ORDER_LIST_MAX, type MyOrderSummary, type OrderLine, type OrderLineInput, type Orders, type OrdersOptions, type OrderSummary, type PlaceOrderInput, type ShopperOrder, type StaffOrder } from "./application/orders";
 export { createPhoneVerification, type PhoneVerification } from "./application/phone-verification";
 export { createPaymentSettings, type PaymentSettings, type PaymentSettingsInput, type PaymentSettingsOptions, type PaymentSettingsService } from "./application/payment-settings";
 export { dayAfter, formatStoreDay, parseStoreDay } from "./domain/store-date";

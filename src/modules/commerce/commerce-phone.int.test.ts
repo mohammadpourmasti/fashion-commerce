@@ -246,10 +246,32 @@ describe("news of a reported payment", () => {
   });
 });
 
+describe("a signed-in customer's own orders", () => {
+  beforeEach(async () => {
+    expect((await createPaymentSettings({ pool: appPool, smsConfigured: true }).save(owner(), { ...card, verifyPhone: false, version: 1 })).ok).toBe(true);
+    expect((await orders.place(order(1, null))).ok).toBe(true);
+  });
+
+  it("lists, shows and takes the report of the orders of their own number only", async () => {
+    expect(await orders.listForPhone(phone)).toMatchObject([{ number: 1001, state: "awaiting_payment", totalMinor: 10_500_000 }]);
+    expect(await orders.listForPhone("09129999999")).toEqual([]);
+    expect(await orders.viewForPhone(phone, 1001)).toMatchObject({ number: 1001, payTo: { cardNumber: "4242424242424242" } });
+    expect(await orders.viewForPhone("09129999999", 1001)).toBeNull();
+    expect(await orders.viewForPhone(phone, 9999)).toBeNull();
+    expect(codes(await orders.reportPaymentForPhone("09129999999", 1001, "12345678"))).toEqual(["order_not_found"]);
+    expect(told).toEqual([]);
+    expect((await orders.reportPaymentForPhone(phone, 1001, "12345678")).ok).toBe(true);
+    expect(told).toEqual([{ number: 1001, totalMinor: 10_500_000 }]);
+    expect(await orders.viewForPhone(phone, 1001)).toMatchObject({ state: "payment_review", payTo: null });
+  });
+});
+
 describe("migration 0007", () => {
   it("leaves the application role no way to delete codes, and reverts only when nothing is stored", async () => {
     expect((await verification.request(phone)).ok).toBe(true);
     await expect(appPool.query("DELETE FROM phone_codes")).rejects.toMatchObject({ code: "42501" });
+    // 0008 comes after it and is empty here, so it goes first.
+    expect(await migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 1, production: false })).toEqual({ reverted: ["0008_customers"] });
     await expect(migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 1, production: false })).rejects.toThrow();
     await db.pool.query("DELETE FROM phone_codes");
     await expect(migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 1, production: false })).rejects.toThrow();

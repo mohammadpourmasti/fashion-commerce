@@ -1,33 +1,18 @@
 "use server";
 
-import { headers } from "next/headers";
 import { z } from "zod";
 
 import { bagItemsSchema, placeShopOrder, quoteBag, type BagQuote } from "@/composition/shop-orders";
 import { getOrders, getPhoneVerification } from "@/composition/store";
-import { publicEnv } from "@/config/env";
-import { checkCsrf } from "@/modules/identity";
-import { describeError } from "@/shared/db/describe-error";
 import { isLocale } from "@/shared/i18n/config";
+
+import { fromThisSite, refused, unavailable, type Refused } from "./guard";
 
 /*
  * What a shopper's browser may ask for (ADR-048). Every export is a public endpoint: each one checks
  * that the request comes from this site and validates its arguments, and nothing that went wrong is
  * returned raw, only a short code the page has a sentence for.
  */
-
-type Refused = { readonly ok: false; readonly codes: readonly string[] };
-const refused = (...codes: string[]): Refused => ({ ok: false, codes });
-
-async function fromThisSite(): Promise<boolean> {
-  const h = await headers();
-  return checkCsrf({ method: "POST", origin: h.get("origin"), referer: h.get("referer"), secFetchSite: h.get("sec-fetch-site"), siteUrl: publicEnv.NEXT_PUBLIC_SITE_URL }).ok;
-}
-
-function unavailable(error: unknown): Refused {
-  console.error("[storefront] order request failed:", describeError(error));
-  return refused("unavailable");
-}
 
 export async function quoteBagAction(locale: string, items: unknown): Promise<{ readonly ok: true; readonly quote: BagQuote } | Refused> {
   const parsed = bagItemsSchema.safeParse(items);

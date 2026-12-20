@@ -5,6 +5,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import type { Dictionary } from "@/shared/i18n/dictionaries";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui";
+import { reportMyPaymentAction } from "../../_actions/account-actions";
 import { reportPaymentAction } from "../../_actions/order-actions";
 
 function CopyButton({ text, label, done, failed }: { text: string; label: string; done: string; failed: string }) {
@@ -37,7 +38,7 @@ type Amount = { readonly toman: string; readonly rial: string; readonly tomanDig
  * The card to pay to and the field for the bank's tracking number (ADR-048). Without `payTo` and
  * `amount` it is the field alone, for a shopper who paid and came back after the time ran out.
  */
-export function PaymentStep({ token, payTo, amount, copy }: { token: string; payTo: { cardNumber: string; holderName: string; bankName: string } | null; amount: Amount | null; copy: Dictionary["order"] }) {
+export function PaymentStep({ target, payTo, amount, copy }: { target: { readonly token: string } | { readonly number: number }; payTo: { cardNumber: string; holderName: string; bankName: string } | null; amount: Amount | null; copy: Dictionary["order"] }) {
   const id = useId();
   const router = useRouter();
   const [reference, setReference] = useState("");
@@ -87,7 +88,7 @@ export function PaymentStep({ token, payTo, amount, copy }: { token: string; pay
           if (pending) return;
           setCode(null);
           start(async () => {
-            const result = await reportPaymentAction(token, reference).catch(() => ({ ok: false as const, codes: ["unavailable"] }));
+            const result = await ("token" in target ? reportPaymentAction(target.token, reference) : reportMyPaymentAction(target.number, reference)).catch(() => ({ ok: false as const, codes: ["unavailable"] }));
             if (result.ok) router.refresh();
             else setCode(result.codes[0] ?? "unavailable");
           });

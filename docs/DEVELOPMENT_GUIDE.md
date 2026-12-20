@@ -193,7 +193,7 @@ by our own runner, not by `drizzle-kit` (which only drafts SQL).
 
 ### The Command Center (`/{locale}/admin`)
 
-- It needs `DATABASE_URL` (with migrations 0001 to 0007 applied, then `npm run identity:sync` for new permissions; uploaded pictures go to `MEDIA_DIR`, ADR-043), `AUTH_SECRET` and an owner account. Without them, sign-in says it is unavailable and the panel shows nothing.
+- It needs `DATABASE_URL` (with migrations 0001 to 0008 applied, then `npm run identity:sync` for new permissions; uploaded pictures go to `MEDIA_DIR`, ADR-043), `AUTH_SECRET` and an owner account. Without them, sign-in says it is unavailable and the panel shows nothing.
 - Text messages (ADR-049) are optional: set `SMS_PROVIDER=kavenegar` and `KAVENEGAR_API_KEY`, and create two verify templates in the Kavenegar panel named `avenoor-otp` (value `%token`) and `avenoor-order` (`%token` = order number, `%token2` = total in toman), or name yours in `KAVENEGAR_OTP_TEMPLATE` / `KAVENEGAR_ORDER_TEMPLATE`. `npm run test:e2e:admin` runs a stand-in for the service on this machine. Never put the key in code, the database or a commit.
 - Open it at the address in `NEXT_PUBLIC_SITE_URL`: that address decides the cookie's name and flags and is the only origin the CSRF check accepts from browsers that do not send `Sec-Fetch-Site`.
 - Every page must call `requireStaff()` itself, and each section needs an entry in `src/composition/admin-sections.ts`. Hiding a link is not access control: the module service authorizes again.

@@ -325,7 +325,8 @@ describe("migration 0006", () => {
   });
 
   it("refuses to revert while anything is stored, and reverts when empty", async () => {
-    await expect(migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 2, production: false })).rejects.toThrow();
+    // 0008 is empty and goes first; the older ones refuse while settings or orders exist.
+    await expect(migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 3, production: false })).rejects.toThrow();
     await db.pool.query("DELETE FROM payment_settings");
     expect(await migrateDown(db.pool, { directory: REAL_MIGRATIONS, steps: 2, production: false })).toEqual({ reverted: ["0007_phone_checks", "0006_orders"] });
   });

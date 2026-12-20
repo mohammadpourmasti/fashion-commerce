@@ -975,3 +975,24 @@ required at creation; publishing, variants, axes, images, listing and search sta
 - Used codes and tickets are kept (no deletion yet). A mobile number is personal data held in `phone_codes` as typed.
 - Texting a number at the owner's expense can still be triggered by someone asking for codes for other people's numbers, bounded by the limits above.
 - The owner is told only about reported payments, not about orders that were placed and not paid. If the SMS service is down the owner is not told and finds the order in the panel.
+
+## ADR-050 — Shoppers sign in with a code texted to their mobile number
+
+**Status:** Accepted
+
+**Context:** An order is found through its secret link (ADR-048), and a shopper who loses the link loses the order. The shop has no shopper accounts, and passwords would be one more thing to forget and to leak. Mobile numbers are already proved with texted codes (ADR-049).
+
+**Decision:**
+
+- A shopper signs in at `/{locale}/account` by asking for a code (the same request and limits as at checkout) and entering it. There is no password and no registration step: the first sign-in with a number makes the customer.
+- Migration 0008 adds `customers` (one row per mobile number, unique) and `customer_sessions` (SHA-256 of a 256-bit token, 30 days, no renewal, at most five open sessions per customer; the application role can read, insert and update, not delete). The `customers` module owns them and never learns about SMS or orders; `composition` joins the pieces: it checks the code through the commerce service and then asks the module to open a session.
+- The cookie is its own (`__Host-customer` on https, `customer` on a local http site; HttpOnly, SameSite=Lax, no Domain). It is not the staff cookie: a shopper's session never opens the Command Center, and staff sessions are not shoppers'.
+- "Your orders" lists the orders whose mobile number equals the customer's, newest first. A customer opens one at `/{locale}/account/orders/{number}` and, if it still waits for payment, sees the card and can report the transfer there; another number's order is simply not found. These pages are never indexed.
+- Orders are linked to a customer only by the mobile number; there is no `customer_id` on orders. Orders placed before the shop asked for codes with a number that was never proved are therefore also shown to whoever later proves that number. The secret links still work as before.
+
+**Consequences:**
+
+- Deploying needs migration 0008 before the new code. Without an SMS service the account page says that sign-in is not open.
+- Anyone who gets a code sent to the number (a stolen phone, a SIM swap) sees that number's orders, their names, city and address.
+- Ending a session on one device does not end the others; sessions are not listed or revoked by staff yet.
+- Not included: addresses, profiles, consent, saved sizes, email, deleting an account, deleting old sessions and customers.

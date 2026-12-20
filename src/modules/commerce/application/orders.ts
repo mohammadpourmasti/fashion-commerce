@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, asc, count, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import type { Pool } from "pg";
 
 import { holdStock, keepHold, releaseHold, sellHold } from "@/modules/inventory";
@@ -98,6 +98,14 @@ export interface OrderSummary {
   readonly createdAt: Date;
 }
 
+/** One line of a signed-in customer's list of orders. */
+export interface MyOrderSummary {
+  readonly number: number;
+  readonly state: OrderState;
+  readonly totalMinor: number;
+  readonly createdAt: Date;
+}
+
 export const ORDER_LIST_MAX = 200;
 
 export interface OrdersOptions {
@@ -180,6 +188,51 @@ export function createOrders({ pool, audit, now = () => new Date(), onPaymentRep
     }
   };
 
+  const viewWhere = (where: SQL | undefined): Promise<ShopperOrder | null> =>
+    runInTransaction(pool, async (tx) => {
+      const [row] = await tx.db.select().from(orders).where(where);
+      if (!row) return null;
+      const order = base(row, await linesOf(tx, row.id), now());
+      const [settings] = await tx.db.select().from(paymentSettings).limit(1);
+      const contact = settings?.contact ?? "";
+      if (order.state !== "awaiting_payment") return { ...order, contact, payTo: null };
+      return { ...order, contact, payTo: settings ? { cardNumber: settings.cardNumber, holderName: settings.holderName, bankName: settings.bankName } : null };
+    });
+
+  const reportWhere = async (where: SQL | undefined, typed: string): Promise<OrderResult<null>> => {
+    const reference = normalizeReference(typed);
+    if (!reference) return orderRefused("invalid_reference", "reference");
+    const reported: { number: number; totalMinor: number }[] = [];
+    const result = await runInTransaction(pool, async (tx): Promise<OrderResult<null>> => {
+      const [row] = await tx.db.select().from(orders).where(where).for("update");
+      if (!row) return orderRefused("order_not_found");
+      if (row.status === "cancelled") return orderRefused("order_closed");
+      if (row.status !== "awaiting_payment") return { ok: true, value: null };
+      await lockPhone(tx, row.phone);
+      const at = now();
+      const inTime = row.expiresAt > at;
+      if (inTime || (await unresolvedOf(tx, row.phone, at, row.id)) < OPEN_ORDERS_PER_PHONE) {
+        if (!(await keepHold(tx, row.id))) {
+          const lines = await linesOf(tx, row.id);
+          await holdStock(tx, row.id, lines, null);
+        }
+      } else {
+        await releaseHold(tx, row.id);
+      }
+      await tx.db.update(orders).set({ status: "payment_review", paymentReference: reference, version: row.version + 1, updatedAt: now() }).where(eq(orders.id, row.id));
+      reported.push({ number: row.number, totalMinor: row.totalMinor });
+      return { ok: true, value: null };
+    });
+    if (reported[0] && onPaymentReported) {
+      try {
+        await onPaymentReported(reported[0]);
+      } catch (error) {
+        console.error("[orders] the news of a reported payment could not be sent:", error instanceof Error ? error.name : "unknown error");
+      }
+    }
+    return result;
+  };
+
   return {
     /** A shopper places an order. The pieces are kept aside for HOLD_MINUTES. */
     async place(input: PlaceOrderInput): Promise<OrderResult<{ number: number }>> {
@@ -226,15 +279,20 @@ export function createOrders({ pool, audit, now = () => new Date(), onPaymentRep
     /** The order behind a secret link, or null. */
     async view(token: string): Promise<ShopperOrder | null> {
       if (!TOKEN.test(token)) return null;
-      return runInTransaction(pool, async (tx) => {
-        const [row] = await tx.db.select().from(orders).where(eq(orders.tokenHash, hashOf(token)));
-        if (!row) return null;
-        const order = base(row, await linesOf(tx, row.id), now());
-        const [settings] = await tx.db.select().from(paymentSettings).limit(1);
-        const contact = settings?.contact ?? "";
-        if (order.state !== "awaiting_payment") return { ...order, contact, payTo: null };
-        return { ...order, contact, payTo: settings ? { cardNumber: settings.cardNumber, holderName: settings.holderName, bankName: settings.bankName } : null };
-      });
+      return viewWhere(eq(orders.tokenHash, hashOf(token)));
+    },
+
+    /** An order of a signed-in customer, found by its number and the customer's own mobile number (ADR-050). */
+    async viewForPhone(phone: string, number: number): Promise<ShopperOrder | null> {
+      if (!Number.isSafeInteger(number)) return null;
+      return viewWhere(and(eq(orders.phone, phone), eq(orders.number, number)));
+    },
+
+    /** The orders placed with this mobile number, newest first. */
+    async listForPhone(phone: string): Promise<MyOrderSummary[]> {
+      const at = now();
+      const rows = await runInTransaction(pool, (tx) => tx.db.select().from(orders).where(eq(orders.phone, phone)).orderBy(desc(orders.createdAt), desc(orders.id)).limit(ORDER_LIST_MAX));
+      return rows.map((row) => ({ number: row.number, state: orderState(row.status as OrderStatus, row.expiresAt, at), totalMinor: row.totalMinor, createdAt: row.createdAt }));
     },
 
     /**
@@ -245,37 +303,13 @@ export function createOrders({ pool, audit, now = () => new Date(), onPaymentRep
      */
     async reportPayment(token: string, typed: string): Promise<OrderResult<null>> {
       if (!TOKEN.test(token)) return orderRefused("order_not_found");
-      const reference = normalizeReference(typed);
-      if (!reference) return orderRefused("invalid_reference", "reference");
-      const reported: { number: number; totalMinor: number }[] = [];
-      const result = await runInTransaction(pool, async (tx): Promise<OrderResult<null>> => {
-        const [row] = await tx.db.select().from(orders).where(eq(orders.tokenHash, hashOf(token))).for("update");
-        if (!row) return orderRefused("order_not_found");
-        if (row.status === "cancelled") return orderRefused("order_closed");
-        if (row.status !== "awaiting_payment") return { ok: true, value: null };
-        await lockPhone(tx, row.phone);
-        const at = now();
-        const inTime = row.expiresAt > at;
-        if (inTime || (await unresolvedOf(tx, row.phone, at, row.id)) < OPEN_ORDERS_PER_PHONE) {
-          if (!(await keepHold(tx, row.id))) {
-            const lines = await linesOf(tx, row.id);
-            await holdStock(tx, row.id, lines, null);
-          }
-        } else {
-          await releaseHold(tx, row.id);
-        }
-        await tx.db.update(orders).set({ status: "payment_review", paymentReference: reference, version: row.version + 1, updatedAt: now() }).where(eq(orders.id, row.id));
-        reported.push({ number: row.number, totalMinor: row.totalMinor });
-        return { ok: true, value: null };
-      });
-      if (reported[0] && onPaymentReported) {
-        try {
-          await onPaymentReported(reported[0]);
-        } catch (error) {
-          console.error("[orders] the news of a reported payment could not be sent:", error instanceof Error ? error.name : "unknown error");
-        }
-      }
-      return result;
+      return reportWhere(eq(orders.tokenHash, hashOf(token)), typed);
+    },
+
+    /** The same, for a signed-in customer's own order. */
+    async reportPaymentForPhone(phone: string, number: number, typed: string): Promise<OrderResult<null>> {
+      if (!Number.isSafeInteger(number)) return orderRefused("order_not_found");
+      return reportWhere(and(eq(orders.phone, phone), eq(orders.number, number)), typed);
     },
 
     /** Orders for the panel, newest first; `state` narrows them to one state. */
